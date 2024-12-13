@@ -18,7 +18,7 @@ struct ConfigurationInputDetailView: View {
 					if (finder?.sources ?? []).isEmpty {
 						Text("No sources found")
 					}
-					
+
 					ForEach(finder?.sources ?? [], id: \.self) { source in
 						Button {
 							input.ndiSourceName = source.name
@@ -31,6 +31,8 @@ struct ConfigurationInputDetailView: View {
 				}
 				.buttonStyle(.borderless)
 			}
+			
+			NDIPreviewView(name: input.ndiSourceName)
 		}
 		.padding()
 		.task {

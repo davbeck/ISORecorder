@@ -1,19 +1,32 @@
 struct NDISource: Hashable {
-	var name: String
+	// referenced to keep ref alive
+	private let find: NDIFind
+
+	internal var ref: NDIlib_source_t
+
+	init?(_ ref: NDIlib_source_t, find: NDIFind) {
+		self.ref = ref
+		self.find = find
+	}
+
+	var name: String {
+		String(cString: ref.p_ndi_name)
+	}
+
+	var url: String {
+		String(cString: ref.p_url_address)
+	}
+
+	static func == (lhs: NDISource, rhs: NDISource) -> Bool {
+		lhs.ref.p_ndi_name == rhs.ref.p_ndi_name && lhs.ref.p_url_address == rhs.ref.p_url_address
+	}
+
+	func hash(into hasher: inout Hasher) {
+		hasher.combine(ref.p_ndi_name)
+		hasher.combine(ref.p_url_address)
+	}
 }
 
 extension NDISource: Identifiable {
-	var id: String { name }
-}
-
-extension NDISource {
-	init?(_ source: NDIlib_source_t) {
-		guard let p_ndi_name = source.p_ndi_name else {
-			return nil
-		}
-
-		self.init(
-			name: String(cString: p_ndi_name)
-		)
-	}
+	var id: String { String(cString: ref.p_url_address) }
 }

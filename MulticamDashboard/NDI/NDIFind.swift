@@ -41,7 +41,23 @@ class NDIFind: @unchecked Sendable {
 		}
 
 		return (0 ..< no_sources).compactMap { i in
-			NDISource(p_sources[Int(i)])
+			NDISource(p_sources[Int(i)], find: self)
 		}
+	}
+
+	func getSource(named name: String) async -> NDISource? {
+		while !Task.isCancelled {
+			if waitForSources() {
+				let sources = getCurrentSources()
+
+				if let source = sources.first(where: { $0.name == name }) {
+					return source
+				}
+			}
+
+			await Task.yield()
+		}
+
+		return nil
 	}
 }
