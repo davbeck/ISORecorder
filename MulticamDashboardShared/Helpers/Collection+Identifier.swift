@@ -1,4 +1,4 @@
-extension Array where Element: Identifiable {
+public extension Array where Element: Identifiable {
 	subscript(id id: Element.ID) -> Element? {
 		get {
 			self.first(where: { $0.id == id })

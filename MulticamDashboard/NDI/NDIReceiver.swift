@@ -1,7 +1,12 @@
 import CoreGraphics
 import CoreImage
+import Dependencies
+import DependenciesAdditions
 
 final class NDIReceiver: @unchecked Sendable {
+	@ObservationIgnored
+	@Dependency(\.logger) private var logger
+	
 	let ndi: NDI
 
 	let pNDI_recv: NDIlib_recv_instance_t
@@ -68,21 +73,21 @@ final class NDIReceiver: @unchecked Sendable {
 
 			return .video(videoFrame)
 		case NDIlib_frame_type_audio:
-			print("Audio data received (\(audio_frame.no_samples) samples).")
+			logger.debug("Audio data received (\(audio_frame.no_samples) samples).")
 			NDIlib_recv_free_audio_v3(pNDI_recv, &audio_frame)
 
 			return .audio
 		case NDIlib_frame_type_metadata:
-			print("NDIlib_frame_type_metadata")
+			logger.debug("NDIlib_frame_type_metadata")
 			NDIlib_recv_free_metadata(pNDI_recv, &metadata_frame)
 
 			return .metadata
 		case NDIlib_frame_type_status_change:
-			print("Status changed")
+			logger.debug("Status changed")
 
 			return .statusChange
 		default:
-			print("Other \(frameType)")
+			logger.debug("Other \(frameType.rawValue)")
 
 			return .unknown
 		}

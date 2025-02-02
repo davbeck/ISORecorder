@@ -23,7 +23,7 @@ struct NDIPreviewView: View {
 					
 					switch frame {
 					case .video(let frame):
-						print("video", frame)
+						break
 						// convert to image
 						
 						

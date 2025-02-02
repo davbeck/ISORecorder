@@ -1,3 +1,5 @@
+import Foundation
+import MulticamDashboardShared
 import SFSafeSymbols
 import SwiftUI
 
@@ -11,13 +13,19 @@ struct ConfigurationView: View {
 			List(selection: $selectionID) {
 				Section("Inputs") {
 					ForEach(configurationManager.configuration.inputs) { input in
-						Text(input.displayName)
+						Text(input.name)
 					}
 				}
 
 				Section("Outputs") {
 					ForEach(configurationManager.configuration.outputs) { output in
 						Text(output.displayName)
+					}
+				}
+
+				Section("Automation") {
+					ForEach(configurationManager.configuration.automationSources) { source in
+						Text("ProPresenter")
 					}
 				}
 			}
@@ -38,6 +46,13 @@ struct ConfigurationView: View {
 						} label: {
 							Text("New Output")
 						}
+
+						Button {
+							let source = configurationManager.newProPresenter()
+							self.selectionID = source.id
+						} label: {
+							Text("ProPresenter")
+						}
 					} label: {
 						Image(systemSymbol: .plus)
 					}
@@ -52,6 +67,8 @@ struct ConfigurationView: View {
 					ConfigurationInputDetailView(input: input)
 				} else if let output = Binding(Bindable(configurationManager)[output: selectionID]) {
 					ConfigurationOutputDetailView(output: output)
+				} else if let source = Binding(Bindable(configurationManager)[automationSource: selectionID]) {
+					ConfigurationAutomationSourceView(source: source)
 				}
 			}
 		}

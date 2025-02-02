@@ -1,13 +1,13 @@
 import Foundation
 
-extension Configuration {
+public extension Configuration {
 	struct Output: Codable, Identifiable, Hashable {
-		private(set) var id = UUID()
-		var name: String = ""
+		public private(set) var id = UUID()
+		public var name: String = ""
 	}
 }
 
-extension Configuration.Output {
+public extension Configuration.Output {
 	var displayName: String {
 		if name.isEmpty {
 			"(Unnamed)"
@@ -17,7 +17,7 @@ extension Configuration.Output {
 	}
 }
 
-extension Configuration.Output {
+public extension Configuration.Output {
 	static func preview(name: String = "Main") -> Self {
 		.init(name: name)
 	}

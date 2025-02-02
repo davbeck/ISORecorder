@@ -1,3 +1,4 @@
+import MulticamDashboardShared
 import SwiftUI
 
 struct ConfigurationInputDetailView: View {
@@ -31,10 +32,13 @@ struct ConfigurationInputDetailView: View {
 				}
 				.buttonStyle(.borderless)
 			}
-			
-			NDIPreviewView(name: input.ndiSourceName)
+
+			#if DEBUG
+				NDIPreviewView(name: input.ndiSourceName)
+			#endif
 		}
 		.padding()
+		.navigationTitle("Input")
 		.task {
 			await finder?.start()
 		}

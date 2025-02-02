@@ -1,27 +1,17 @@
 import Foundation
 
-extension Configuration {
+public extension Configuration {
 	struct Input: Identifiable, Hashable {
-		private(set) var id = UUID()
-		var name: String = ""
+		public private(set) var id = UUID()
+		public var name: String = ""
 
-		enum Kind: String, Codable {
+		public enum Kind: String, Codable {
 			case ndi
 		}
 
-		var kind: Kind = .ndi
+		public var kind: Kind = .ndi
 
-		var ndiSourceName: String = ""
-	}
-}
-
-extension Configuration.Input {
-	var displayName: String {
-		if name.isEmpty {
-			"(Unnamed)"
-		} else {
-			name
-		}
+		public var ndiSourceName: String = ""
 	}
 }
 
@@ -32,10 +22,10 @@ extension Configuration.Input: Codable {
 		case kind
 		case ndiSourceName
 	}
-	
-	init(from decoder: any Decoder) throws {
+
+	public init(from decoder: any Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
-		
+
 		id = try container.decode(UUID.self, forKey: .id)
 		name = try container.decode(String.self, forKey: .name)
 		kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .ndi
@@ -43,7 +33,7 @@ extension Configuration.Input: Codable {
 	}
 }
 
-extension Configuration.Input {
+public extension Configuration.Input {
 	static func preview(name: String = "Full Stage") -> Self {
 		.init(name: name)
 	}

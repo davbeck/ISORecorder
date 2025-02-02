@@ -1,5 +1,5 @@
 {
-  "originHash" : "43b693bda2e06367118b1043af1dcfa62710f42659894a27c2c7c2e8266149e3",
+  "originHash" : "4308bdc46098ca5440736577923fc6a1442b0e80cd380615d4def18d675d6816",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "9fa31f4403da54855f1e2aeaeff478f4f0e40b13",
         "version" : "1.0.2"
+      }
+    },
+    {
+      "identity" : "filemonitor",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/aus-der-Technik/FileMonitor.git",
+      "state" : {
+        "revision" : "ef22f1487d07fbff0a7a5f743d42611bfd03b5e8",
+        "version" : "1.2.0"
       }
     },
     {
@@ -44,6 +53,15 @@
       "state" : {
         "revision" : "7d2eb4ad20efb2838269645410d26b64ca48d8aa",
         "version" : "1.6.1"
+      }
+    },
+    {
+      "identity" : "swift-dependencies-additions",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/tgrapperon/swift-dependencies-additions",
+      "state" : {
+        "revision" : "7b1d88ec23f80b0b5d4832d51af7647fa5062d8e",
+        "version" : "1.1.1"
       }
     },
     {
