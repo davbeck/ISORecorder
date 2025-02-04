@@ -62,13 +62,15 @@ struct ConfigurationView: View {
 			.toolbar(removing: .sidebarToggle)
 			.navigationSplitViewColumnWidth(min: 200, ideal: 200)
 		} detail: {
-			if let selectionID {
-				if let input = Binding(Bindable(configurationManager)[input: selectionID]) {
-					ConfigurationInputDetailView(input: input)
-				} else if let output = Binding(Bindable(configurationManager)[output: selectionID]) {
-					ConfigurationOutputDetailView(output: output)
-				} else if let source = Binding(Bindable(configurationManager)[automationSource: selectionID]) {
-					ConfigurationAutomationSourceView(source: source)
+			ScrollView {
+				if let selectionID {
+					if let input = Binding(Bindable(configurationManager)[input: selectionID]) {
+						ConfigurationInputDetailView(input: input)
+					} else if let output = Binding(Bindable(configurationManager)[output: selectionID]) {
+						ConfigurationOutputDetailView(output: output)
+					} else if let source = Binding(Bindable(configurationManager)[automationSource: selectionID]) {
+						ConfigurationAutomationSourceView(source: source)
+					}
 				}
 			}
 		}

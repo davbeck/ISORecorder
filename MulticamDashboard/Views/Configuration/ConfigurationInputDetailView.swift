@@ -1,10 +1,11 @@
 import MulticamDashboardShared
+import NDI
 import SwiftUI
 
 struct ConfigurationInputDetailView: View {
 	@Binding var input: Configuration.Input
 
-	@State private var finder = NDIFindManager()
+	@State private var finder = NDIFindManager.shared
 
 	var body: some View {
 		Form {
@@ -33,15 +34,17 @@ struct ConfigurationInputDetailView: View {
 				.buttonStyle(.borderless)
 			}
 
-			#if DEBUG
-				NDIPreviewView(name: input.ndiSourceName)
-			#endif
+			ZStack {
+				if !input.ndiSourceName.isEmpty {
+					NDIView(player: NDIPlayer.player(for: input.ndiSourceName))
+				}
+				
+				Color.black
+			}
+			.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
 		}
 		.padding()
 		.navigationTitle("Input")
-		.task {
-			await finder?.start()
-		}
 	}
 }
 

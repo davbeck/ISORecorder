@@ -20,6 +20,9 @@
 		11B8AF672D0DEF98009B8EBD /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 11B8AF662D0DEF98009B8EBD /* Dependencies */; };
 		11B8AF692D0DEF9C009B8EBD /* DependenciesAdditions in Frameworks */ = {isa = PBXBuildFile; productRef = 11B8AF682D0DEF9C009B8EBD /* DependenciesAdditions */; };
 		11C025882D0D0A34007457C8 /* MulticamDashboardHelper.app in Embed Login Items */ = {isa = PBXBuildFile; fileRef = 11C0255C2D0D0948007457C8 /* MulticamDashboardHelper.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		11D12B172D4F2D6B00B4CBF7 /* NDI in Frameworks */ = {isa = PBXBuildFile; productRef = 11D12B162D4F2D6B00B4CBF7 /* NDI */; };
+		11D12BB52D4F308400B4CBF7 /* ConcurrencyExtras in Frameworks */ = {isa = PBXBuildFile; productRef = 11D12BB42D4F308400B4CBF7 /* ConcurrencyExtras */; };
+		11D12BB82D4F32CD00B4CBF7 /* Sharing in Frameworks */ = {isa = PBXBuildFile; productRef = 11D12BB72D4F32CD00B4CBF7 /* Sharing */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -182,6 +185,7 @@
 			files = (
 				112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */,
 				11B8AEFB2D0DEB2B009B8EBD /* MulticamDashboardShared.framework in Frameworks */,
+				11D12B172D4F2D6B00B4CBF7 /* NDI in Frameworks */,
 				112856AD2CFBC3B100D6E6BA /* libndi.dylib in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -204,8 +208,10 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				11D12BB52D4F308400B4CBF7 /* ConcurrencyExtras in Frameworks */,
 				11B8AF692D0DEF9C009B8EBD /* DependenciesAdditions in Frameworks */,
 				11B8AF652D0DEF89009B8EBD /* ProPresenter in Frameworks */,
+				11D12BB82D4F32CD00B4CBF7 /* Sharing in Frameworks */,
 				11B8AF672D0DEF98009B8EBD /* Dependencies in Frameworks */,
 				113A5F202D0E91BF0029F1ED /* FileMonitor in Frameworks */,
 			);
@@ -310,6 +316,7 @@
 			name = MulticamDashboard;
 			packageProductDependencies = (
 				112856812CFB6CCC00D6E6BA /* SFSafeSymbols */,
+				11D12B162D4F2D6B00B4CBF7 /* NDI */,
 			);
 			productName = MulticamDashboard;
 			productReference = 112856502CFB686800D6E6BA /* MulticamDashboard.app */;
@@ -383,6 +390,8 @@
 				11B8AF662D0DEF98009B8EBD /* Dependencies */,
 				11B8AF682D0DEF9C009B8EBD /* DependenciesAdditions */,
 				113A5F1F2D0E91BF0029F1ED /* FileMonitor */,
+				11D12BB42D4F308400B4CBF7 /* ConcurrencyExtras */,
+				11D12BB72D4F32CD00B4CBF7 /* Sharing */,
 			);
 			productName = MulticamDashboardShared;
 			productReference = 11B8AEE82D0DEB2B009B8EBD /* MulticamDashboardShared.framework */;
@@ -512,6 +521,9 @@
 				11C025472D0CF60C007457C8 /* XCLocalSwiftPackageReference "../ProPresenter" */,
 				11C0254A2D0CF7FA007457C8 /* XCRemoteSwiftPackageReference "swift-dependencies-additions" */,
 				113A5F1E2D0E91BF0029F1ED /* XCRemoteSwiftPackageReference "FileMonitor" */,
+				11D12B152D4F2D6B00B4CBF7 /* XCLocalSwiftPackageReference "../swift-ndi" */,
+				11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */,
+				11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 112856512CFB686800D6E6BA /* Products */;
@@ -1199,6 +1211,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../ProPresenter;
 		};
+		11D12B152D4F2D6B00B4CBF7 /* XCLocalSwiftPackageReference "../swift-ndi" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../swift-ndi";
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -1234,6 +1250,22 @@
 				minimumVersion = 1.1.1;
 			};
 		};
+		11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-concurrency-extras.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.3.1;
+			};
+		};
+		11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-sharing.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.2.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1261,6 +1293,20 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 11C0254A2D0CF7FA007457C8 /* XCRemoteSwiftPackageReference "swift-dependencies-additions" */;
 			productName = DependenciesAdditions;
+		};
+		11D12B162D4F2D6B00B4CBF7 /* NDI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = NDI;
+		};
+		11D12BB42D4F308400B4CBF7 /* ConcurrencyExtras */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */;
+			productName = ConcurrencyExtras;
+		};
+		11D12BB72D4F32CD00B4CBF7 /* Sharing */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */;
+			productName = Sharing;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
