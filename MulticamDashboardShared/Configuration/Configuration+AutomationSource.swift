@@ -2,7 +2,7 @@ import Foundation
 import ProPresenter
 
 public extension Configuration {
-	struct AutomationSource: Codable, Identifiable, Hashable {
+	struct AutomationSource: Codable, Identifiable, Hashable, Sendable {
 		public private(set) var id = UUID()
 
 		public var host = ProPresenterClient.defaultBaseURL.host ?? "localhost"

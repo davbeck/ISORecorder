@@ -1,10 +1,11 @@
 import Foundation
 import MulticamDashboardShared
 import SFSafeSymbols
+import Sharing
 import SwiftUI
 
 struct ConfigurationView: View {
-	@Environment(ConfigurationManager.self) private var configurationManager
+	@Shared(.configuration) private var configuration
 
 	@State private var selectionID: UUID?
 
@@ -12,19 +13,19 @@ struct ConfigurationView: View {
 		NavigationSplitView {
 			List(selection: $selectionID) {
 				Section("Inputs") {
-					ForEach(configurationManager.configuration.inputs) { input in
+					ForEach(configuration.inputs) { input in
 						Text(input.name)
 					}
 				}
 
 				Section("Outputs") {
-					ForEach(configurationManager.configuration.outputs) { output in
+					ForEach(configuration.outputs) { output in
 						Text(output.displayName)
 					}
 				}
 
 				Section("Automation") {
-					ForEach(configurationManager.configuration.automationSources) { source in
+					ForEach(configuration.automationSources) { source in
 						Text("ProPresenter")
 					}
 				}
@@ -35,20 +36,20 @@ struct ConfigurationView: View {
 
 					Menu {
 						Button {
-							let input = configurationManager.newInput()
+							let input = $configuration.withLock { $0.newInput() }
 							self.selectionID = input.id
 						} label: {
 							Text("New Input")
 						}
 						Button {
-							let output = configurationManager.newOutput()
+							let output = $configuration.withLock { $0.newOutput() }
 							self.selectionID = output.id
 						} label: {
 							Text("New Output")
 						}
 
 						Button {
-							let source = configurationManager.newProPresenter()
+							let source = $configuration.withLock { $0.newProPresenter() }
 							self.selectionID = source.id
 						} label: {
 							Text("ProPresenter")
@@ -62,23 +63,26 @@ struct ConfigurationView: View {
 			.toolbar(removing: .sidebarToggle)
 			.navigationSplitViewColumnWidth(min: 200, ideal: 200)
 		} detail: {
-			ScrollView {
-				if let selectionID {
-					if let input = Binding(Bindable(configurationManager)[input: selectionID]) {
-						ConfigurationInputDetailView(input: input)
-					} else if let output = Binding(Bindable(configurationManager)[output: selectionID]) {
-						ConfigurationOutputDetailView(output: output)
-					} else if let source = Binding(Bindable(configurationManager)[automationSource: selectionID]) {
-						ConfigurationAutomationSourceView(source: source)
-					}
+			detail
+		}
+		.navigationSplitViewStyle(.balanced)
+	}
+
+	var detail: some View {
+		ScrollView {
+			if let selectionID {
+				if let input = Binding(Binding($configuration)[input: selectionID]) {
+					ConfigurationInputDetailView(input: input)
+				} else if let output = Binding(Binding($configuration)[output: selectionID]) {
+					ConfigurationOutputDetailView(output: output)
+				} else if let source = Binding(Binding($configuration)[automationSource: selectionID]) {
+					ConfigurationAutomationSourceView(source: source)
 				}
 			}
 		}
-		.navigationSplitViewStyle(.balanced)
 	}
 }
 
 #Preview {
 	ConfigurationView()
-		.environment(ConfigurationManager.preview)
 }

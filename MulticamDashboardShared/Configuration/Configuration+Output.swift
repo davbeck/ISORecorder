@@ -1,7 +1,7 @@
 import Foundation
 
 public extension Configuration {
-	struct Output: Codable, Identifiable, Hashable {
+	struct Output: Codable, Identifiable, Hashable, Sendable {
 		public private(set) var id = UUID()
 		public var name: String = ""
 	}

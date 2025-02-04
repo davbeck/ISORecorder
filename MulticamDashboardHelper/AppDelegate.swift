@@ -2,26 +2,14 @@ import Cocoa
 import MulticamDashboardShared
 import OSLog
 import ProPresenter
+import Sharing
 
 let logger = Logger()
 
 @main
 enum App {
 	static func main() {
-		let configurationManager = ConfigurationManager.liveValue
-
-		Task {
-			while !Task.isCancelled {
-				do {
-					try await configurationManager.load()
-					logger.info("launching helper: \(String(describing: configurationManager.configuration))")
-				} catch {
-					logger.error("failed to load helper: \(error)")
-				}
-			}
-		}
-
-		let manager = RecordingManager(configurationManager: configurationManager)
+		let manager = RecordingManager()
 		manager.startWatching()
 
 		dispatchMain()
@@ -30,6 +18,8 @@ enum App {
 
 @MainActor
 final class RecordingManager {
+	@Shared(.configuration) private var configuration
+
 	private var proPresenterClientTasks: [Task<Void, Never>] = []
 	private var proPresenterClients: [ProPresenterClient] = [] {
 		didSet {
@@ -56,10 +46,7 @@ final class RecordingManager {
 		}
 	}
 
-	let configurationManager: ConfigurationManager
-	init(configurationManager: ConfigurationManager) {
-		self.configurationManager = configurationManager
-	}
+	init() {}
 
 	deinit {
 		for task in proPresenterClientTasks {
@@ -69,14 +56,15 @@ final class RecordingManager {
 
 	func startWatching() {
 		let proPresenterClients = withObservationTracking {
-			configurationManager.configuration.automationSources.compactMap { source -> ProPresenterClient? in
+			configuration.automationSources.compactMap { source -> ProPresenterClient? in
 				guard let url = source.url else { return nil }
 				return ProPresenterClient(baseURL: url)
 			}
 		} onChange: { [weak self] in
+			guard let self else { return }
 			RunLoop.main.schedule {
 				MainActor.assumeIsolated {
-					self?.startWatching()
+					self.startWatching()
 				}
 			}
 		}
@@ -94,9 +82,10 @@ final class RecordingManager {
 				return isActive
 			}
 		} onChange: { [weak self] in
+			guard let self else { return }
 			RunLoop.main.schedule {
 				MainActor.assumeIsolated {
-					self?.updateCaptureStatus()
+					self.updateCaptureStatus()
 				}
 			}
 		}
@@ -110,11 +99,12 @@ final class RecordingManager {
 
 	func startCapture() {
 		let inputs = withObservationTracking {
-			configurationManager.configuration.inputs
+			configuration.inputs
 		} onChange: { [weak self] in
+			guard let self else { return }
 			RunLoop.main.schedule {
 				MainActor.assumeIsolated {
-					self?.startCapture()
+					self.startCapture()
 				}
 			}
 		}

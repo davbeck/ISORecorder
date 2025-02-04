@@ -1,11 +1,11 @@
 import Foundation
 
 public extension Configuration {
-	struct Input: Identifiable, Hashable {
+	struct Input: Identifiable, Hashable, Sendable {
 		public private(set) var id = UUID()
 		public var name: String = ""
 
-		public enum Kind: String, Codable {
+		public enum Kind: String, Codable, Sendable {
 			case ndi
 		}
 

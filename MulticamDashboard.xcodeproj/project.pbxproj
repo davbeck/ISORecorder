@@ -8,8 +8,6 @@
 
 /* Begin PBXBuildFile section */
 		112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */ = {isa = PBXBuildFile; productRef = 112856812CFB6CCC00D6E6BA /* SFSafeSymbols */; };
-		112856AD2CFBC3B100D6E6BA /* libndi.dylib in Frameworks */ = {isa = PBXBuildFile; fileRef = 112856A62CFBC33800D6E6BA /* libndi.dylib */; };
-		112856AE2CFBC3B100D6E6BA /* libndi.dylib in Embed Libraries */ = {isa = PBXBuildFile; fileRef = 112856A62CFBC33800D6E6BA /* libndi.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		113A5ECB2D0E596C0029F1ED /* Application.Mac.NDI.Recording in Copy NDI CLI Tool */ = {isa = PBXBuildFile; fileRef = 113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		113A5F202D0E91BF0029F1ED /* FileMonitor in Frameworks */ = {isa = PBXBuildFile; productRef = 113A5F1F2D0E91BF0029F1ED /* FileMonitor */; };
 		11B8AEF02D0DEB2B009B8EBD /* MulticamDashboardShared.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 11B8AEE82D0DEB2B009B8EBD /* MulticamDashboardShared.framework */; };
@@ -20,9 +18,9 @@
 		11B8AF672D0DEF98009B8EBD /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 11B8AF662D0DEF98009B8EBD /* Dependencies */; };
 		11B8AF692D0DEF9C009B8EBD /* DependenciesAdditions in Frameworks */ = {isa = PBXBuildFile; productRef = 11B8AF682D0DEF9C009B8EBD /* DependenciesAdditions */; };
 		11C025882D0D0A34007457C8 /* MulticamDashboardHelper.app in Embed Login Items */ = {isa = PBXBuildFile; fileRef = 11C0255C2D0D0948007457C8 /* MulticamDashboardHelper.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
-		11D12B172D4F2D6B00B4CBF7 /* NDI in Frameworks */ = {isa = PBXBuildFile; productRef = 11D12B162D4F2D6B00B4CBF7 /* NDI */; };
 		11D12BB52D4F308400B4CBF7 /* ConcurrencyExtras in Frameworks */ = {isa = PBXBuildFile; productRef = 11D12BB42D4F308400B4CBF7 /* ConcurrencyExtras */; };
 		11D12BB82D4F32CD00B4CBF7 /* Sharing in Frameworks */ = {isa = PBXBuildFile; productRef = 11D12BB72D4F32CD00B4CBF7 /* Sharing */; };
+		11D12BBC2D51BF2000B4CBF7 /* NDI in Frameworks */ = {isa = PBXBuildFile; productRef = 11D12BBB2D51BF2000B4CBF7 /* NDI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -85,7 +83,6 @@
 			dstSubfolderSpec = 10;
 			files = (
 				11B8AEFC2D0DEB2B009B8EBD /* MulticamDashboardShared.framework in Embed Libraries */,
-				112856AE2CFBC3B100D6E6BA /* libndi.dylib in Embed Libraries */,
 			);
 			name = "Embed Libraries";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -185,8 +182,6 @@
 			files = (
 				112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */,
 				11B8AEFB2D0DEB2B009B8EBD /* MulticamDashboardShared.framework in Frameworks */,
-				11D12B172D4F2D6B00B4CBF7 /* NDI in Frameworks */,
-				112856AD2CFBC3B100D6E6BA /* libndi.dylib in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -210,6 +205,7 @@
 			files = (
 				11D12BB52D4F308400B4CBF7 /* ConcurrencyExtras in Frameworks */,
 				11B8AF692D0DEF9C009B8EBD /* DependenciesAdditions in Frameworks */,
+				11D12BBC2D51BF2000B4CBF7 /* NDI in Frameworks */,
 				11B8AF652D0DEF89009B8EBD /* ProPresenter in Frameworks */,
 				11D12BB82D4F32CD00B4CBF7 /* Sharing in Frameworks */,
 				11B8AF672D0DEF98009B8EBD /* Dependencies in Frameworks */,
@@ -316,7 +312,6 @@
 			name = MulticamDashboard;
 			packageProductDependencies = (
 				112856812CFB6CCC00D6E6BA /* SFSafeSymbols */,
-				11D12B162D4F2D6B00B4CBF7 /* NDI */,
 			);
 			productName = MulticamDashboard;
 			productReference = 112856502CFB686800D6E6BA /* MulticamDashboard.app */;
@@ -392,6 +387,7 @@
 				113A5F1F2D0E91BF0029F1ED /* FileMonitor */,
 				11D12BB42D4F308400B4CBF7 /* ConcurrencyExtras */,
 				11D12BB72D4F32CD00B4CBF7 /* Sharing */,
+				11D12BBB2D51BF2000B4CBF7 /* NDI */,
 			);
 			productName = MulticamDashboardShared;
 			productReference = 11B8AEE82D0DEB2B009B8EBD /* MulticamDashboardShared.framework */;
@@ -837,7 +833,6 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "MulticamDashboard/MulticamDashboard-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -869,7 +864,6 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_OBJC_BRIDGING_HEADER = "MulticamDashboard/MulticamDashboard-Bridging-Header.h";
-				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
@@ -972,7 +966,6 @@
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_INSTALL_OBJC_HEADER = NO;
-				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
 			};
@@ -1009,7 +1002,6 @@
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_INSTALL_OBJC_HEADER = NO;
-				SWIFT_VERSION = 5.0;
 				VERSIONING_SYSTEM = "apple-generic";
 				VERSION_INFO_PREFIX = "";
 			};
@@ -1075,7 +1067,6 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
 		};
@@ -1105,7 +1096,6 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
 		};
@@ -1312,10 +1302,6 @@
 			package = 11C0254A2D0CF7FA007457C8 /* XCRemoteSwiftPackageReference "swift-dependencies-additions" */;
 			productName = DependenciesAdditions;
 		};
-		11D12B162D4F2D6B00B4CBF7 /* NDI */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = NDI;
-		};
 		11D12BB42D4F308400B4CBF7 /* ConcurrencyExtras */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */;
@@ -1325,6 +1311,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */;
 			productName = Sharing;
+		};
+		11D12BBB2D51BF2000B4CBF7 /* NDI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 11D12B152D4F2D6B00B4CBF7 /* XCLocalSwiftPackageReference "../swift-ndi" */;
+			productName = NDI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
