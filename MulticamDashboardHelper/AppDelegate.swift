@@ -10,9 +10,9 @@ let logger = Logger()
 enum App {
 	static func main() {
 		let manager = RecordingManager()
-		manager.startWatching()
+		manager.start()
 
-		dispatchMain()
+		RunLoop.main.run()
 	}
 }
 
@@ -54,7 +54,12 @@ final class RecordingManager {
 		}
 	}
 
-	func startWatching() {
+	func start() {
+		self.trackProPresenterClients()
+		self.trackIsActive()
+	}
+
+	func trackProPresenterClients() {
 		let proPresenterClients = withObservationTracking {
 			configuration.automationSources.compactMap { source -> ProPresenterClient? in
 				guard let url = source.url else { return nil }
@@ -64,7 +69,7 @@ final class RecordingManager {
 			guard let self else { return }
 			RunLoop.main.schedule {
 				MainActor.assumeIsolated {
-					self.startWatching()
+					self.trackProPresenterClients()
 				}
 			}
 		}
@@ -72,7 +77,7 @@ final class RecordingManager {
 		self.proPresenterClients = proPresenterClients
 	}
 
-	func updateCaptureStatus() {
+	func trackIsActive() {
 		let isActive: Bool? = withObservationTracking {
 			let isActive = proPresenterClients.contains(where: { $0.captureStatus?.status == .active })
 			if !isActive && proPresenterClients.contains(where: { $0.captureStatus == nil }) {
@@ -85,7 +90,7 @@ final class RecordingManager {
 			guard let self else { return }
 			RunLoop.main.schedule {
 				MainActor.assumeIsolated {
-					self.updateCaptureStatus()
+					self.trackIsActive()
 				}
 			}
 		}
@@ -99,7 +104,7 @@ final class RecordingManager {
 
 	func startCapture() {
 		let inputs = withObservationTracking {
-			configuration.inputs
+			configuration.inputs.filter { $0.enableISORecording }
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
@@ -109,12 +114,14 @@ final class RecordingManager {
 			}
 		}
 
-		for (index, recorder) in zip(recorders.indices, recorders) {
+		recorders.removeAll(where: { recorder in
 			if !inputs.contains(where: { $0.ndiSourceName == recorder.input.ndiSourceName }) {
 				recorder.stop()
-				recorders.remove(at: index)
+				return true
+			} else {
+				return false
 			}
-		}
+		})
 		for input in inputs {
 			if !recorders.contains(where: { $0.input.ndiSourceName == input.ndiSourceName }) {
 				let recorder = NDIRecorder(input: input)

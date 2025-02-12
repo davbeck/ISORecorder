@@ -17,16 +17,20 @@ struct ConfigurationInputDetailView: View {
 				TextField("Source name", text: $input.ndiSourceName)
 
 				Menu {
-					if (finder?.sources ?? []).isEmpty {
-						Text("No sources found")
-					}
-
-					ForEach(finder?.sources ?? [], id: \.self) { source in
-						Button {
-							input.ndiSourceName = source.name
-						} label: {
-							Text(source.name)
+					if let finder {
+						if (finder.sources).isEmpty {
+							Text("No sources found")
 						}
+
+						ForEach(finder.sources, id: \.self) { source in
+							Button {
+								input.ndiSourceName = source.name
+							} label: {
+								Text(source.name)
+							}
+						}
+					} else {
+						Text("NDI Unavailable")
 					}
 				} label: {
 					Image(systemSymbol: .magnifyingglass)
@@ -38,10 +42,12 @@ struct ConfigurationInputDetailView: View {
 				if !input.ndiSourceName.isEmpty {
 					NDIView(player: NDIPlayer.player(for: input.ndiSourceName))
 				}
-				
+
 				Color.black
 			}
 			.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
+
+			Toggle("ISO Recording", isOn: $input.enableISORecording)
 		}
 		.padding()
 		.navigationTitle("Input")

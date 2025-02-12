@@ -12,6 +12,8 @@ public extension Configuration {
 		public var kind: Kind = .ndi
 
 		public var ndiSourceName: String = ""
+		
+		public var enableISORecording = true
 	}
 }
 
