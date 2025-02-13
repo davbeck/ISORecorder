@@ -1,0 +1,137 @@
+import Cocoa
+import IssueReporting
+import OSLog
+import ProPresenter
+import Sharing
+
+@MainActor
+@Observable
+final class RecordingManager {
+	@ObservationIgnored
+	@Shared(.configuration) private var configuration
+
+	@ObservationIgnored
+	private var proPresenterClientTask: Task<Void, Never>? {
+		didSet {
+			oldValue?.cancel()
+		}
+	}
+
+	private var proPresenterClient: ProPresenterClient? {
+		didSet {
+			if let proPresenterClient {
+				proPresenterClientTask = Task {
+					await proPresenterClient.watchUpdates()
+				}
+			} else {
+				proPresenterClientTask = nil
+			}
+		}
+	}
+
+	var isActive = false {
+		didSet {
+			guard isActive != oldValue else { return }
+			if isActive {
+				startCapture()
+			} else {
+				stopCapture()
+			}
+		}
+	}
+
+	init() {}
+
+	deinit {
+		proPresenterClientTask?.cancel()
+	}
+
+	func start() {
+		self.trackProPresenterClients()
+		self.trackIsActive()
+	}
+
+	func trackProPresenterClients() {
+		self.proPresenterClient = withObservationTracking {
+			configuration.proPresenter.url.map { ProPresenterClient(baseURL: $0) }
+		} onChange: { [weak self] in
+			guard let self else { return }
+			RunLoop.main.schedule {
+				MainActor.assumeIsolated {
+					self.trackProPresenterClients()
+				}
+			}
+		}
+	}
+
+	func trackIsActive() {
+		let isActive: Bool? = withObservationTracking {
+			if let status = proPresenterClient?.captureStatus?.status {
+				// unless status is loaded, don't change anything
+				status != .inactive
+			} else {
+				nil
+			}
+		} onChange: { [weak self] in
+			guard let self else { return }
+			RunLoop.main.schedule {
+				MainActor.assumeIsolated {
+					self.trackIsActive()
+				}
+			}
+		}
+
+		if let isActive {
+			self.isActive = isActive
+		}
+	}
+
+	var recorders: [String: NDIRecorder] = [:]
+
+	func startCapture() {
+		let inputs = withObservationTracking {
+			configuration.ndiSourceNames
+		} onChange: { [weak self] in
+			guard let self else { return }
+			RunLoop.main.schedule {
+				MainActor.assumeIsolated {
+					self.startCapture()
+				}
+			}
+		}
+
+		for recorder in recorders.values {
+			if !inputs.contains(recorder.inputName) {
+				recorders.removeValue(forKey: recorder.inputName)
+				do {
+					try recorder.stop()
+				} catch {
+					reportIssue("failed to stop recorder: \(error)")
+				}
+			}
+		}
+		for input in inputs {
+			if recorders[input] == nil {
+				let recorder = NDIRecorder(inputName: input)
+				recorders[input] = recorder
+
+				do {
+					try recorder.start()
+				} catch {
+					reportIssue("failed to start recorder: \(error)")
+				}
+			}
+		}
+	}
+
+	func stopCapture() {
+		for recorder in recorders.values {
+			do {
+				try recorder.stop()
+			} catch {
+				reportIssue("failed to stop recorder: \(error)")
+			}
+		}
+		recorders.removeAll()
+	}
+}

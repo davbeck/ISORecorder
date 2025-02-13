@@ -24,7 +24,7 @@ extension URL {
 		let url = URL
 			.homeDirectory
 			.appending(component: ".config")
-			.appending(component: "MulticamDashboard")
+			.appending(component: "ISORecorder")
 
 		try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
 

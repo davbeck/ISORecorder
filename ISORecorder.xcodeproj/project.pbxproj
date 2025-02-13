@@ -1,0 +1,735 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */ = {isa = PBXBuildFile; productRef = 112856812CFB6CCC00D6E6BA /* SFSafeSymbols */; };
+		1170D4E92D5D8CD600A97C5F /* Sharing in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4E82D5D8CD600A97C5F /* Sharing */; };
+		1170D4EB2D5D8CDC00A97C5F /* NDI in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4EA2D5D8CDC00A97C5F /* NDI */; };
+		1170D4ED2D5D8CE300A97C5F /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4EC2D5D8CE300A97C5F /* Dependencies */; };
+		1170D4EF2D5D8CEC00A97C5F /* ProPresenter in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4EE2D5D8CEC00A97C5F /* ProPresenter */; };
+		1170D5532D5DAB3000A97C5F /* Application.Mac.NDI.Recording in Embed NDI Recording */ = {isa = PBXBuildFile; fileRef = 113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		112856622CFB686A00D6E6BA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 112856482CFB686800D6E6BA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1128564F2CFB686800D6E6BA;
+			remoteInfo = ISORecorder;
+		};
+		1128566C2CFB686A00D6E6BA /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 112856482CFB686800D6E6BA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1128564F2CFB686800D6E6BA;
+			remoteInfo = ISORecorder;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		1170D5522D5DAB2800A97C5F /* Embed NDI Recording */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 6;
+			files = (
+				1170D5532D5DAB3000A97C5F /* Application.Mac.NDI.Recording in Embed NDI Recording */,
+			);
+			name = "Embed NDI Recording";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		112856502CFB686800D6E6BA /* ISORecorder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ISORecorder.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		112856612CFB686A00D6E6BA /* ISORecorderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ISORecorderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1128566B2CFB686A00D6E6BA /* ISORecorderUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ISORecorderUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		112856A22CFBC1A300D6E6BA /* libndi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libndi.dylib; path = "../../../../../Library/NDI SDK for Apple/lib/macOS/libndi.dylib"; sourceTree = "<group>"; };
+		112856A62CFBC33800D6E6BA /* libndi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libndi.dylib; path = ../../../../../usr/local/lib/libndi.dylib; sourceTree = "<group>"; };
+		113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; name = Application.Mac.NDI.Recording; path = "/Library/NDI SDK for Apple/bin/Application.Mac.NDI.Recording"; sourceTree = "<absolute>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		1170D4D72D5D119E00A97C5F /* Exceptions for "ISORecorder" folder in "ISORecorder" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"Helpers/Duration+Helpers.swift",
+			);
+			target = 1128564F2CFB686800D6E6BA /* ISORecorder */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		112856522CFB686800D6E6BA /* ISORecorder */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1170D4D72D5D119E00A97C5F /* Exceptions for "ISORecorder" folder in "ISORecorder" target */,
+			);
+			path = ISORecorder;
+			sourceTree = "<group>";
+		};
+		112856642CFB686A00D6E6BA /* ISORecorderTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ISORecorderTests;
+			sourceTree = "<group>";
+		};
+		1128566E2CFB686A00D6E6BA /* ISORecorderUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ISORecorderUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1128564D2CFB686800D6E6BA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1170D4EB2D5D8CDC00A97C5F /* NDI in Frameworks */,
+				112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */,
+				1170D4E92D5D8CD600A97C5F /* Sharing in Frameworks */,
+				1170D4ED2D5D8CE300A97C5F /* Dependencies in Frameworks */,
+				1170D4EF2D5D8CEC00A97C5F /* ProPresenter in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1128565E2CFB686A00D6E6BA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		112856682CFB686A00D6E6BA /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		112856472CFB686800D6E6BA = {
+			isa = PBXGroup;
+			children = (
+				113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */,
+				112856522CFB686800D6E6BA /* ISORecorder */,
+				112856642CFB686A00D6E6BA /* ISORecorderTests */,
+				1128566E2CFB686A00D6E6BA /* ISORecorderUITests */,
+				112856A12CFBC1A300D6E6BA /* Frameworks */,
+				112856512CFB686800D6E6BA /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		112856512CFB686800D6E6BA /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				112856502CFB686800D6E6BA /* ISORecorder.app */,
+				112856612CFB686A00D6E6BA /* ISORecorderTests.xctest */,
+				1128566B2CFB686A00D6E6BA /* ISORecorderUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		112856A12CFBC1A300D6E6BA /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				112856A62CFBC33800D6E6BA /* libndi.dylib */,
+				112856A22CFBC1A300D6E6BA /* libndi.dylib */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1128564F2CFB686800D6E6BA /* ISORecorder */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 112856752CFB686A00D6E6BA /* Build configuration list for PBXNativeTarget "ISORecorder" */;
+			buildPhases = (
+				1128564C2CFB686800D6E6BA /* Sources */,
+				1128564D2CFB686800D6E6BA /* Frameworks */,
+				1128564E2CFB686800D6E6BA /* Resources */,
+				1170D5522D5DAB2800A97C5F /* Embed NDI Recording */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				112856522CFB686800D6E6BA /* ISORecorder */,
+			);
+			name = ISORecorder;
+			packageProductDependencies = (
+				112856812CFB6CCC00D6E6BA /* SFSafeSymbols */,
+				1170D4E82D5D8CD600A97C5F /* Sharing */,
+				1170D4EA2D5D8CDC00A97C5F /* NDI */,
+				1170D4EC2D5D8CE300A97C5F /* Dependencies */,
+				1170D4EE2D5D8CEC00A97C5F /* ProPresenter */,
+			);
+			productName = ISORecorder;
+			productReference = 112856502CFB686800D6E6BA /* ISORecorder.app */;
+			productType = "com.apple.product-type.application";
+		};
+		112856602CFB686A00D6E6BA /* ISORecorderTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 112856782CFB686A00D6E6BA /* Build configuration list for PBXNativeTarget "ISORecorderTests" */;
+			buildPhases = (
+				1128565D2CFB686A00D6E6BA /* Sources */,
+				1128565E2CFB686A00D6E6BA /* Frameworks */,
+				1128565F2CFB686A00D6E6BA /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				112856632CFB686A00D6E6BA /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				112856642CFB686A00D6E6BA /* ISORecorderTests */,
+			);
+			name = ISORecorderTests;
+			packageProductDependencies = (
+			);
+			productName = ISORecorderTests;
+			productReference = 112856612CFB686A00D6E6BA /* ISORecorderTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		1128566A2CFB686A00D6E6BA /* ISORecorderUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1128567B2CFB686A00D6E6BA /* Build configuration list for PBXNativeTarget "ISORecorderUITests" */;
+			buildPhases = (
+				112856672CFB686A00D6E6BA /* Sources */,
+				112856682CFB686A00D6E6BA /* Frameworks */,
+				112856692CFB686A00D6E6BA /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1128566D2CFB686A00D6E6BA /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				1128566E2CFB686A00D6E6BA /* ISORecorderUITests */,
+			);
+			name = ISORecorderUITests;
+			packageProductDependencies = (
+			);
+			productName = ISORecorderUITests;
+			productReference = 1128566B2CFB686A00D6E6BA /* ISORecorderUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		112856482CFB686800D6E6BA /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1620;
+				LastUpgradeCheck = 1620;
+				TargetAttributes = {
+					1128564F2CFB686800D6E6BA = {
+						CreatedOnToolsVersion = 16.1;
+						LastSwiftMigration = 1610;
+					};
+					112856602CFB686A00D6E6BA = {
+						CreatedOnToolsVersion = 16.1;
+						TestTargetID = 1128564F2CFB686800D6E6BA;
+					};
+					1128566A2CFB686A00D6E6BA = {
+						CreatedOnToolsVersion = 16.1;
+						TestTargetID = 1128564F2CFB686800D6E6BA;
+					};
+				};
+			};
+			buildConfigurationList = 1128564B2CFB686800D6E6BA /* Build configuration list for PBXProject "ISORecorder" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 112856472CFB686800D6E6BA;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				112856802CFB6CCC00D6E6BA /* XCRemoteSwiftPackageReference "SFSafeSymbols" */,
+				112856922CFB720500D6E6BA /* XCRemoteSwiftPackageReference "swift-dependencies" */,
+				11C025472D0CF60C007457C8 /* XCLocalSwiftPackageReference "../ProPresenter" */,
+				11C0254A2D0CF7FA007457C8 /* XCRemoteSwiftPackageReference "swift-dependencies-additions" */,
+				113A5F1E2D0E91BF0029F1ED /* XCRemoteSwiftPackageReference "FileMonitor" */,
+				11D12B152D4F2D6B00B4CBF7 /* XCLocalSwiftPackageReference "../swift-ndi" */,
+				11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */,
+				11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 112856512CFB686800D6E6BA /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1128564F2CFB686800D6E6BA /* ISORecorder */,
+				112856602CFB686A00D6E6BA /* ISORecorderTests */,
+				1128566A2CFB686A00D6E6BA /* ISORecorderUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1128564E2CFB686800D6E6BA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1128565F2CFB686A00D6E6BA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		112856692CFB686A00D6E6BA /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1128564C2CFB686800D6E6BA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1128565D2CFB686A00D6E6BA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		112856672CFB686A00D6E6BA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		112856632CFB686A00D6E6BA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1128564F2CFB686800D6E6BA /* ISORecorder */;
+			targetProxy = 112856622CFB686A00D6E6BA /* PBXContainerItemProxy */;
+		};
+		1128566D2CFB686A00D6E6BA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1128564F2CFB686800D6E6BA /* ISORecorder */;
+			targetProxy = 1128566C2CFB686A00D6E6BA /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		112856732CFB686A00D6E6BA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.1;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OBJC_INTEROP_MODE = objcxx;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		112856742CFB686A00D6E6BA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++20";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.1;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OBJC_INTEROP_MODE = objcxx;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		112856762CFB686A00D6E6BA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = ISORecorder/ISORecorder.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_ASSET_PATHS = "\"ISORecorder/Preview Content\"";
+				DEVELOPMENT_TEAM = 7TR2B85D62;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "'/Library/NDI SDK for Apple/include'";
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Local network connections are used to find and use NDI sources.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = /usr/local/lib;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORecorder;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "ISORecorder/ISORecorder-Bridging-Header.h";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		112856772CFB686A00D6E6BA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_ENTITLEMENTS = ISORecorder/ISORecorder.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_ASSET_PATHS = "\"ISORecorder/Preview Content\"";
+				DEVELOPMENT_TEAM = 7TR2B85D62;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "'/Library/NDI SDK for Apple/include'";
+				INFOPLIST_KEY_LSUIElement = YES;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Local network connections are used to find and use NDI sources.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LIBRARY_SEARCH_PATHS = /usr/local/lib;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORecorder;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "ISORecorder/ISORecorder-Bridging-Header.h";
+			};
+			name = Release;
+		};
+		112856792CFB686A00D6E6BA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = 7TR2B85D62;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.1;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORecorderTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ISORecorder.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ISORecorder";
+			};
+			name = Debug;
+		};
+		1128567A2CFB686A00D6E6BA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = 7TR2B85D62;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.1;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORecorderTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/ISORecorder.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ISORecorder";
+			};
+			name = Release;
+		};
+		1128567C2CFB686A00D6E6BA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = 7TR2B85D62;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORecorderUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_TARGET_NAME = ISORecorder;
+			};
+			name = Debug;
+		};
+		1128567D2CFB686A00D6E6BA /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEVELOPMENT_TEAM = 7TR2B85D62;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORecorderUITests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TEST_TARGET_NAME = ISORecorder;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1128564B2CFB686800D6E6BA /* Build configuration list for PBXProject "ISORecorder" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				112856732CFB686A00D6E6BA /* Debug */,
+				112856742CFB686A00D6E6BA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		112856752CFB686A00D6E6BA /* Build configuration list for PBXNativeTarget "ISORecorder" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				112856762CFB686A00D6E6BA /* Debug */,
+				112856772CFB686A00D6E6BA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		112856782CFB686A00D6E6BA /* Build configuration list for PBXNativeTarget "ISORecorderTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				112856792CFB686A00D6E6BA /* Debug */,
+				1128567A2CFB686A00D6E6BA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1128567B2CFB686A00D6E6BA /* Build configuration list for PBXNativeTarget "ISORecorderUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1128567C2CFB686A00D6E6BA /* Debug */,
+				1128567D2CFB686A00D6E6BA /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		11C025472D0CF60C007457C8 /* XCLocalSwiftPackageReference "../ProPresenter" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../ProPresenter;
+		};
+		11D12B152D4F2D6B00B4CBF7 /* XCLocalSwiftPackageReference "../swift-ndi" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "../swift-ndi";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		112856802CFB6CCC00D6E6BA /* XCRemoteSwiftPackageReference "SFSafeSymbols" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/SFSafeSymbols/SFSafeSymbols";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.3.0;
+			};
+		};
+		112856922CFB720500D6E6BA /* XCRemoteSwiftPackageReference "swift-dependencies" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-dependencies.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.6.1;
+			};
+		};
+		113A5F1E2D0E91BF0029F1ED /* XCRemoteSwiftPackageReference "FileMonitor" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/aus-der-Technik/FileMonitor.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.2.0;
+			};
+		};
+		11C0254A2D0CF7FA007457C8 /* XCRemoteSwiftPackageReference "swift-dependencies-additions" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/tgrapperon/swift-dependencies-additions";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.1.1;
+			};
+		};
+		11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-concurrency-extras.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.3.1;
+			};
+		};
+		11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-sharing.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.2.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		112856812CFB6CCC00D6E6BA /* SFSafeSymbols */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 112856802CFB6CCC00D6E6BA /* XCRemoteSwiftPackageReference "SFSafeSymbols" */;
+			productName = SFSafeSymbols;
+		};
+		1170D4E82D5D8CD600A97C5F /* Sharing */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */;
+			productName = Sharing;
+		};
+		1170D4EA2D5D8CDC00A97C5F /* NDI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 11D12B152D4F2D6B00B4CBF7 /* XCLocalSwiftPackageReference "../swift-ndi" */;
+			productName = NDI;
+		};
+		1170D4EC2D5D8CE300A97C5F /* Dependencies */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 112856922CFB720500D6E6BA /* XCRemoteSwiftPackageReference "swift-dependencies" */;
+			productName = Dependencies;
+		};
+		1170D4EE2D5D8CEC00A97C5F /* ProPresenter */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 11C025472D0CF60C007457C8 /* XCLocalSwiftPackageReference "../ProPresenter" */;
+			productName = ProPresenter;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 112856482CFB686800D6E6BA /* Project object */;
+}

@@ -15,10 +15,10 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "11C0255B2D0D0948007457C8"
-               BuildableName = "MulticamDashboardHelper.app"
-               BlueprintName = "MulticamDashboardHelper"
-               ReferencedContainer = "container:MulticamDashboard.xcodeproj">
+               BlueprintIdentifier = "1170D4C02D5D0F5100A97C5F"
+               BuildableName = "ISORecorderHelper"
+               BlueprintName = "ISORecorderHelper"
+               ReferencedContainer = "container:ISORecorder.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -36,9 +36,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "11C025752D0D094A007457C8"
-               BuildableName = "MulticamDashboardHelperUITests.xctest"
-               BlueprintName = "MulticamDashboardHelperUITests"
-               ReferencedContainer = "container:MulticamDashboard.xcodeproj">
+               BuildableName = "ISORecorderHelperUITests.xctest"
+               BlueprintName = "ISORecorderHelperUITests"
+               ReferencedContainer = "container:ISORecorder.xcodeproj">
             </BuildableReference>
          </TestableReference>
          <TestableReference
@@ -47,9 +47,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "11C0256B2D0D094A007457C8"
-               BuildableName = "MulticamDashboardHelperTests.xctest"
-               BlueprintName = "MulticamDashboardHelperTests"
-               ReferencedContainer = "container:MulticamDashboard.xcodeproj">
+               BuildableName = "ISORecorderHelperTests.xctest"
+               BlueprintName = "ISORecorderHelperTests"
+               ReferencedContainer = "container:ISORecorder.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -68,10 +68,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "11C0255B2D0D0948007457C8"
-            BuildableName = "MulticamDashboardHelper.app"
-            BlueprintName = "MulticamDashboardHelper"
-            ReferencedContainer = "container:MulticamDashboard.xcodeproj">
+            BlueprintIdentifier = "1170D4C02D5D0F5100A97C5F"
+            BuildableName = "ISORecorderHelper"
+            BlueprintName = "ISORecorderHelper"
+            ReferencedContainer = "container:ISORecorder.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -85,10 +85,10 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "11C0255B2D0D0948007457C8"
-            BuildableName = "MulticamDashboardHelper.app"
-            BlueprintName = "MulticamDashboardHelper"
-            ReferencedContainer = "container:MulticamDashboard.xcodeproj">
+            BlueprintIdentifier = "1170D4C02D5D0F5100A97C5F"
+            BuildableName = "ISORecorderHelper"
+            BlueprintName = "ISORecorderHelper"
+            ReferencedContainer = "container:ISORecorder.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>
