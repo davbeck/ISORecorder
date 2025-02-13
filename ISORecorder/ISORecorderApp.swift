@@ -1,6 +1,7 @@
 import ServiceManagement
 import SwiftUI
 import SFSafeSymbols
+import IssueReporting
 
 @main
 struct ISORecorderApp: App {
@@ -10,6 +11,12 @@ struct ISORecorderApp: App {
 	
 	init() {
 		manager.start()
+		
+		do {
+			try SMAppService.mainApp.register()
+		} catch {
+			reportIssue("failed to register app service: \(error)")
+		}
 	}
 
 	var body: some Scene {
