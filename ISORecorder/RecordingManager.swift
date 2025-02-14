@@ -29,6 +29,14 @@ final class RecordingManager {
 		}
 	}
 
+	private var isProPresenterActive: Bool? {
+		didSet {
+			guard isProPresenterActive != oldValue else { return }
+			if let isProPresenterActive {
+				self.isActive = isProPresenterActive
+			}
+		}
+	}
 	var isActive = false {
 		didSet {
 			guard isActive != oldValue else { return }
@@ -65,7 +73,7 @@ final class RecordingManager {
 	}
 
 	func trackIsActive() {
-		let isActive: Bool? = withObservationTracking {
+		self.isProPresenterActive = withObservationTracking {
 			if let status = proPresenterClient?.captureStatus?.status {
 				// unless status is loaded, don't change anything
 				status != .inactive
@@ -79,10 +87,6 @@ final class RecordingManager {
 					self.trackIsActive()
 				}
 			}
-		}
-
-		if let isActive {
-			self.isActive = isActive
 		}
 	}
 

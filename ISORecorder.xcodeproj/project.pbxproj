@@ -262,7 +262,6 @@
 				112856922CFB720500D6E6BA /* XCRemoteSwiftPackageReference "swift-dependencies" */,
 				11C025472D0CF60C007457C8 /* XCLocalSwiftPackageReference "../ProPresenter" */,
 				11C0254A2D0CF7FA007457C8 /* XCRemoteSwiftPackageReference "swift-dependencies-additions" */,
-				113A5F1E2D0E91BF0029F1ED /* XCRemoteSwiftPackageReference "FileMonitor" */,
 				11D12B152D4F2D6B00B4CBF7 /* XCLocalSwiftPackageReference "../swift-ndi" */,
 				11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */,
 				11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */,
@@ -667,14 +666,6 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 1.6.1;
-			};
-		};
-		113A5F1E2D0E91BF0029F1ED /* XCRemoteSwiftPackageReference "FileMonitor" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/aus-der-Technik/FileMonitor.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.2.0;
 			};
 		};
 		11C0254A2D0CF7FA007457C8 /* XCRemoteSwiftPackageReference "swift-dependencies-additions" */ = {
