@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */ = {isa = PBXBuildFile; productRef = 112856812CFB6CCC00D6E6BA /* SFSafeSymbols */; };
+		116AC0C52D5EE7C3009BA5BE /* XMLCoder in Frameworks */ = {isa = PBXBuildFile; productRef = 116AC0C42D5EE7C3009BA5BE /* XMLCoder */; };
 		1170D4E92D5D8CD600A97C5F /* Sharing in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4E82D5D8CD600A97C5F /* Sharing */; };
 		1170D4EB2D5D8CDC00A97C5F /* NDI in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4EA2D5D8CDC00A97C5F /* NDI */; };
 		1170D4ED2D5D8CE300A97C5F /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4EC2D5D8CE300A97C5F /* Dependencies */; };
@@ -91,6 +92,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				116AC0C52D5EE7C3009BA5BE /* XMLCoder in Frameworks */,
 				1170D4EB2D5D8CDC00A97C5F /* NDI in Frameworks */,
 				112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */,
 				1170D4E92D5D8CD600A97C5F /* Sharing in Frameworks */,
@@ -173,6 +175,7 @@
 				1170D4EA2D5D8CDC00A97C5F /* NDI */,
 				1170D4EC2D5D8CE300A97C5F /* Dependencies */,
 				1170D4EE2D5D8CEC00A97C5F /* ProPresenter */,
+				116AC0C42D5EE7C3009BA5BE /* XMLCoder */,
 			);
 			productName = ISORecorder;
 			productReference = 112856502CFB686800D6E6BA /* ISORecorder.app */;
@@ -265,6 +268,7 @@
 				11D12B152D4F2D6B00B4CBF7 /* XCLocalSwiftPackageReference "../swift-ndi" */,
 				11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */,
 				11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */,
+				116AC0C32D5EE7C3009BA5BE /* XCRemoteSwiftPackageReference "XMLCoder" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 112856512CFB686800D6E6BA /* Products */;
@@ -668,6 +672,14 @@
 				minimumVersion = 1.6.1;
 			};
 		};
+		116AC0C32D5EE7C3009BA5BE /* XCRemoteSwiftPackageReference "XMLCoder" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/CoreOffice/XMLCoder.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.17.1;
+			};
+		};
 		11C0254A2D0CF7FA007457C8 /* XCRemoteSwiftPackageReference "swift-dependencies-additions" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/tgrapperon/swift-dependencies-additions";
@@ -699,6 +711,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 112856802CFB6CCC00D6E6BA /* XCRemoteSwiftPackageReference "SFSafeSymbols" */;
 			productName = SFSafeSymbols;
+		};
+		116AC0C42D5EE7C3009BA5BE /* XMLCoder */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 116AC0C32D5EE7C3009BA5BE /* XCRemoteSwiftPackageReference "XMLCoder" */;
+			productName = XMLCoder;
 		};
 		1170D4E82D5D8CD600A97C5F /* Sharing */ = {
 			isa = XCSwiftPackageProductDependency;

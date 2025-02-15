@@ -1,5 +1,6 @@
 import Cocoa
 import IssueReporting
+import NDI
 import OSLog
 import ProPresenter
 import Sharing
@@ -37,6 +38,7 @@ final class RecordingManager {
 			}
 		}
 	}
+
 	var isActive = false {
 		didSet {
 			guard isActive != oldValue else { return }
@@ -120,7 +122,7 @@ final class RecordingManager {
 				recorders[input] = recorder
 
 				do {
-					try recorder.start()
+					try recorder?.launch()
 				} catch {
 					reportIssue("failed to start recorder: \(error)")
 				}
@@ -137,5 +139,16 @@ final class RecordingManager {
 			}
 		}
 		recorders.removeAll()
+	}
+}
+
+extension NDIRecorder {
+	convenience init?(inputName: String) {
+		guard let executableURL = Bundle.main.url(forAuxiliaryExecutable: "Application.Mac.NDI.Recording") else {
+			reportIssue("Application.Mac.NDI.Recording not found")
+			return nil
+		}
+
+		self.init(inputName: inputName, executableURL: executableURL)
 	}
 }
