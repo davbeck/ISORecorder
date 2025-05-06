@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		110C32382DC9B17200F154D6 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 110C32372DC9B17200F154D6 /* Sentry */; };
 		112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */ = {isa = PBXBuildFile; productRef = 112856812CFB6CCC00D6E6BA /* SFSafeSymbols */; };
 		116AC0C52D5EE7C3009BA5BE /* XMLCoder in Frameworks */ = {isa = PBXBuildFile; productRef = 116AC0C42D5EE7C3009BA5BE /* XMLCoder */; };
 		1170D4E92D5D8CD600A97C5F /* Sharing in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4E82D5D8CD600A97C5F /* Sharing */; };
@@ -97,6 +98,7 @@
 				112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */,
 				1170D4E92D5D8CD600A97C5F /* Sharing in Frameworks */,
 				1170D4ED2D5D8CE300A97C5F /* Dependencies in Frameworks */,
+				110C32382DC9B17200F154D6 /* Sentry in Frameworks */,
 				1170D4EF2D5D8CEC00A97C5F /* ProPresenter in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -176,6 +178,7 @@
 				1170D4EC2D5D8CE300A97C5F /* Dependencies */,
 				1170D4EE2D5D8CEC00A97C5F /* ProPresenter */,
 				116AC0C42D5EE7C3009BA5BE /* XMLCoder */,
+				110C32372DC9B17200F154D6 /* Sentry */,
 			);
 			productName = ISORecorder;
 			productReference = 112856502CFB686800D6E6BA /* ISORecorder.app */;
@@ -235,7 +238,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 1620;
-				LastUpgradeCheck = 1620;
+				LastUpgradeCheck = 1630;
 				TargetAttributes = {
 					1128564F2CFB686800D6E6BA = {
 						CreatedOnToolsVersion = 16.1;
@@ -269,6 +272,7 @@
 				11D12BB32D4F308400B4CBF7 /* XCRemoteSwiftPackageReference "swift-concurrency-extras" */,
 				11D12BB62D4F32CD00B4CBF7 /* XCRemoteSwiftPackageReference "swift-sharing" */,
 				116AC0C32D5EE7C3009BA5BE /* XCRemoteSwiftPackageReference "XMLCoder" */,
+				110C32362DC9B17200F154D6 /* XCRemoteSwiftPackageReference "sentry-cocoa" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 112856512CFB686800D6E6BA /* Products */;
@@ -380,6 +384,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = 7TR2B85D62;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -446,6 +451,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = 7TR2B85D62;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -480,7 +486,6 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"ISORecorder/Preview Content\"";
-				DEVELOPMENT_TEAM = 7TR2B85D62;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -514,7 +519,6 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"ISORecorder/Preview Content\"";
-				DEVELOPMENT_TEAM = 7TR2B85D62;
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -542,7 +546,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = 7TR2B85D62;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.1;
 				MARKETING_VERSION = 1.0;
@@ -560,7 +563,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = 7TR2B85D62;
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.1;
 				MARKETING_VERSION = 1.0;
@@ -577,7 +579,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = 7TR2B85D62;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORecorderUITests;
@@ -593,7 +594,6 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
-				DEVELOPMENT_TEAM = 7TR2B85D62;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORecorderUITests;
@@ -656,6 +656,14 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		110C32362DC9B17200F154D6 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 8.50.0;
+			};
+		};
 		112856802CFB6CCC00D6E6BA /* XCRemoteSwiftPackageReference "SFSafeSymbols" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/SFSafeSymbols/SFSafeSymbols";
@@ -707,6 +715,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		110C32372DC9B17200F154D6 /* Sentry */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 110C32362DC9B17200F154D6 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
+			productName = Sentry;
+		};
 		112856812CFB6CCC00D6E6BA /* SFSafeSymbols */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 112856802CFB6CCC00D6E6BA /* XCRemoteSwiftPackageReference "SFSafeSymbols" */;

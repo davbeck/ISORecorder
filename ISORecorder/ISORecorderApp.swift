@@ -1,4 +1,5 @@
 import IssueReporting
+import Sentry
 import ServiceManagement
 import SFSafeSymbols
 import SwiftUI
@@ -10,12 +11,20 @@ struct ISORecorderApp: App {
 	let manager = RecordingManager()
 
 	init() {
-		manager.start()
+		if !isTesting {
+			SentrySDK.start { options in
+				options.dsn = "https://556891b6c6d541e1e449cb3db6c66b6b@o4504271598583808.ingest.us.sentry.io/4509109948186624"
+//					options.debug = true // Enabled debug when first installing is always helpful
+				options.sendDefaultPii = true
+			}
 
-		do {
-			try SMAppService.mainApp.register()
-		} catch {
-			reportIssue("failed to register app service: \(error)")
+			manager.start()
+
+			do {
+				try SMAppService.mainApp.register()
+			} catch {
+				reportIssue("failed to register app service: \(error)")
+			}
 		}
 	}
 

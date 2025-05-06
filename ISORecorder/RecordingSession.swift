@@ -1,0 +1,351 @@
+// import AsyncAlgorithms
+import AVFoundation
+import CoreImage
+import IssueReporting
+import Metal
+import NDI
+import VideoToolbox
+
+actor StreamSession {
+	let player: NDIPlayer
+	let frameRate: CMTimeScale = 60
+
+	var lastVideoTime: CMTime = .zero
+	var lastAudioTime: CMTime = .zero
+
+	var maxTime: CMTime {
+		max(lastVideoTime, lastAudioTime)
+	}
+
+	var minTime: CMTime {
+		min(lastVideoTime, lastAudioTime)
+	}
+
+	init(player: NDIPlayer) {
+		self.player = player
+	}
+
+	private var runTask: Task<Void, Never>? {
+		didSet {
+			oldValue?.cancel()
+		}
+	}
+
+	func start() {
+		guard runTask == nil else { return }
+
+		runTask = Task {
+			do {
+				try await self.run()
+			} catch {
+				log.error(error)
+			}
+		}
+	}
+
+	func stop() {
+		runTask = nil
+	}
+
+	func chop() throws {
+		let startTime: CMTime
+
+		if let last = writerSessions.last {
+			let endTime = maxTime
+
+			last.stop(at: endTime)
+
+			startTime = endTime
+		} else {
+			startTime = CMTime(seconds: 1, preferredTimescale: 30)
+		}
+
+		try writerSessions.append(
+			WriterSession(
+				startTime: startTime
+			)
+		)
+	}
+
+	private var writerSessions: [WriterSession] = []
+
+	func run() async throws {
+		while !Task.isCancelled {
+			// in order to let the audio pre-warm, start after 1 segment interval
+			let startTime = CMTime(seconds: 1, preferredTimescale: 30)
+
+			lastVideoTime = startTime
+			lastAudioTime = startTime
+
+			try writerSessions = [
+				WriterSession(startTime: startTime),
+			]
+
+			let clock: CMSyncProtocol
+			do {
+				let timebase = try CMTimebase(sourceClock: CMClock.hostTimeClock)
+				try timebase.setTime(startTime)
+				try timebase.setRate(1)
+				clock = timebase
+			} catch {
+				log.error(error)
+				clock = CMClock.hostTimeClock
+			}
+
+			let frames = player.frames()
+
+			for await frame in frames {
+				do {
+					switch frame {
+					case let .audio(frame):
+						let sampleBuffer = try frame.sampleBuffer(in: clock)
+
+						let presentationTime = sampleBuffer.outputPresentationTimeStamp
+						guard let writerSession = writerSessions.first(where: { $0.isValid(for: presentationTime) }) else { continue }
+
+						try writerSession.append(sampleBuffer)
+
+						lastAudioTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
+					case let .video(frame):
+						let presentationTime = frame.presentationTime(in: clock)
+							.convertScale(frameRate, method: .default)
+						let duration = CMTime(value: 1, timescale: frameRate)
+
+						guard let writerSession = writerSessions.first(where: { $0.isValid(for: presentationTime) }) else { continue }
+
+						// ideally presentationTime == lastVideoTime (because we add duration) but frames could also be skipped
+						if presentationTime < lastVideoTime {
+							log.debug("video frame too soon, skipping")
+							continue
+						}
+
+						guard let pixelBuffer = frame.pixelBuffer else {
+							fatalError("could not create ndi sample buffer")
+							continue
+						}
+
+						let image = CIImage(cvPixelBuffer: pixelBuffer)
+
+						try writerSession.append(image, presentationTime: presentationTime, duration: duration)
+
+						lastVideoTime = presentationTime + duration
+					case .metadata:
+						print("metadata")
+					case .statusChange:
+						print("statusChange")
+					case .none:
+						print("none")
+					case .unknown:
+						print("unknown")
+					}
+
+					while let first = writerSessions.first, let endTime = first.endTime, endTime < minTime {
+						first.close()
+						writerSessions.removeAll(where: { $0 === first })
+					}
+				} catch {
+					log.error(error)
+					reportIssue("writing failed: \(error)")
+
+					try chop()
+				}
+			}
+		}
+
+		for writerSession in writerSessions {
+			writerSession.stop(at: maxTime)
+			writerSession.close()
+		}
+	}
+}
+
+final class WriterSession {
+	enum Error: Swift.Error {
+		case assetWriterVideoInputNotReady
+		case assetWriterAudioInputNotReady
+
+		case pixelBufferLockFailed(CVReturn)
+	}
+
+	let assetWriter: AVAssetWriter
+
+	let audioInput: AVAssetWriterInput
+
+	let videoInput: AVAssetWriterInput
+	let pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor
+	let context: CIContext
+
+	var startTime: CMTime
+
+	let size: CGSize
+
+	var endTime: CMTime?
+
+	init(
+		startTime: CMTime
+	) throws {
+		self.startTime = startTime
+
+		let date = Date.now
+			.formatted(
+				.iso8601
+					.year().month().day()
+					.time(includingFractionalSeconds: false)
+					.dateTimeSeparator(.space)
+			)
+			.replacingOccurrences(of: ":", with: ".")
+		let name = "\(date) Sermon etc"
+		let url = URL.moviesDirectory
+			.appending(component: "Recordings")
+			.appending(component: name)
+			.appendingPathExtension(for: .mpeg4Movie)
+
+		assetWriter = try AVAssetWriter(url: url, fileType: .mp4)
+		assetWriter.shouldOptimizeForNetworkUse = false
+//		assetWriter.outputFileTypeProfile = .mpeg4AppleHLS
+		assetWriter.movieFragmentInterval = .init(seconds: 60, preferredTimescale: 30)
+
+		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+			AVFormatIDKey: kAudioFormatMPEG4AAC,
+
+			AVSampleRateKey: 48000,
+			AVNumberOfChannelsKey: 1,
+			AVEncoderBitRateKey: 128 * 1024,
+		])
+		audioInput.expectsMediaDataInRealTime = true
+		assetWriter.add(audioInput)
+
+		// TODO: detect source size?
+		size = CGSize(width: 1920 * 2, height: 1080 * 2)
+		let bitrate = 30 * 1000 * 1000
+		videoInput = AVAssetWriterInput(
+			mediaType: .video,
+			outputSettings: [
+				AVVideoCodecKey: AVVideoCodecType.hevc,
+				AVVideoWidthKey: size.width,
+				AVVideoHeightKey: size.height,
+
+				AVVideoCompressionPropertiesKey: [
+					kVTCompressionPropertyKey_AverageBitRate: bitrate,
+					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
+				],
+			]
+		)
+		videoInput.expectsMediaDataInRealTime = true
+		pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
+			assetWriterInput: videoInput,
+			sourcePixelBufferAttributes: [
+				kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+				kCVPixelBufferWidthKey as String: size.width,
+				kCVPixelBufferHeightKey as String: size.height,
+				kCVPixelBufferMetalCompatibilityKey as String: true,
+			]
+		)
+		context = CIContext(options: [
+			.workingColorSpace: NSNull(),
+			.outputColorSpace: NSNull(),
+			.allowLowPower: true,
+		])
+		assetWriter.add(videoInput)
+
+		assetWriter.initialSegmentStartTime = startTime
+		assetWriter.startWriting()
+		assetWriter.startSession(atSourceTime: startTime)
+	}
+
+	func append(_ sampleBuffer: CMSampleBuffer) throws {
+		try assetWriter.checkWritable()
+
+		guard audioInput.isReadyForMoreMediaData else {
+			throw Error.assetWriterAudioInputNotReady
+		}
+
+		if !audioInput.append(sampleBuffer) {
+			try assetWriter.checkWritable()
+			fatalError("append failed but no error?")
+		}
+	}
+
+	func append(_ image: CIImage, presentationTime: CMTime, duration: CMTime) throws {
+		try assetWriter.checkWritable()
+
+		guard pixelBufferAdaptor.assetWriterInput.isReadyForMoreMediaData else {
+			throw Error.assetWriterVideoInputNotReady
+		}
+
+		let size = AVMakeRect(
+			aspectRatio: image.extent.size,
+			insideRect: CGRect(
+				origin: .zero,
+				size: CGSize(
+					width: size.width,
+					height: size.height
+				)
+			)
+		)
+		let transformedImage = image
+			.transformed(by: CGAffineTransform(
+				scaleX: size.size.width / image.extent.size.width,
+				y: size.size.height / image.extent.size.height
+			))
+
+		guard let pixelBufferPool = pixelBufferAdaptor.pixelBufferPool else {
+			fatalError("Pixel buffer asset writer input did not have a pixel buffer pool available; cannot retrieve frame")
+		}
+
+		var maybePixelBuffer: CVPixelBuffer?
+		let status = CVPixelBufferPoolCreatePixelBuffer(nil, pixelBufferPool, &maybePixelBuffer)
+		guard let pixelBuffer = maybePixelBuffer, status == kCVReturnSuccess else {
+			fatalError("Could not get pixel buffer from asset writer input; dropping frame (status \(status))")
+		}
+
+		context.render(transformedImage, to: pixelBuffer)
+
+		let lockStatus = CVPixelBufferLockBaseAddress(pixelBuffer, [])
+		guard lockStatus == kCVReturnSuccess else {
+			throw Error.pixelBufferLockFailed(lockStatus)
+		}
+		defer { assert(CVPixelBufferUnlockBaseAddress(pixelBuffer, []) == kCVReturnSuccess) }
+
+		let result = pixelBufferAdaptor.append(
+			pixelBuffer,
+			withPresentationTime: presentationTime
+		)
+
+		if !result {
+			try assetWriter.checkWritable()
+		}
+	}
+
+	func stop(at time: CMTime) {
+		guard endTime == nil else { return }
+		self.endTime = time
+	}
+
+	func close() {
+		audioInput.markAsFinished()
+		videoInput.markAsFinished()
+
+		guard let endTime else {
+			assetWriter.cancelWriting()
+			return
+		}
+
+		assetWriter.endSession(atSourceTime: endTime)
+		assetWriter.finishWriting {}
+	}
+
+	func isValid(for time: CMTime) -> Bool {
+		guard time >= startTime else { return false }
+
+		if let endTime {
+			return time < endTime
+		}
+
+		return true
+	}
+}
+
+struct CVError: Error {
+	var status: CVReturn
+}

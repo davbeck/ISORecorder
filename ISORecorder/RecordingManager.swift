@@ -92,7 +92,7 @@ final class RecordingManager {
 		}
 	}
 
-	var recorders: [String: NDIRecorder] = [:]
+	var recorders: [String: StreamSession] = [:]
 
 	func startCapture() {
 		let inputs = withObservationTracking {
@@ -107,24 +107,20 @@ final class RecordingManager {
 		}
 
 		for recorder in recorders.values {
-			if !inputs.contains(recorder.inputName) {
-				recorders.removeValue(forKey: recorder.inputName)
-				do {
-					try recorder.stop()
-				} catch {
-					reportIssue("failed to stop recorder: \(error)")
+			if !inputs.contains(recorder.player.sourceName) {
+				recorders.removeValue(forKey: recorder.player.sourceName)
+				Task {
+					await recorder.stop()
 				}
 			}
 		}
 		for input in inputs {
 			if recorders[input] == nil {
-				let recorder = NDIRecorder(inputName: input)
+				let recorder = StreamSession(player: NDIPlayer.player(for: input))
 				recorders[input] = recorder
 
-				do {
-					try recorder?.launch()
-				} catch {
-					reportIssue("failed to start recorder: \(error)")
+				Task {
+					await recorder.start()
 				}
 			}
 		}
@@ -132,10 +128,8 @@ final class RecordingManager {
 
 	func stopCapture() {
 		for recorder in recorders.values {
-			do {
-				try recorder.stop()
-			} catch {
-				reportIssue("failed to stop recorder: \(error)")
+			Task {
+				await recorder.stop()
 			}
 		}
 		recorders.removeAll()
