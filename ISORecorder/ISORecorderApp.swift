@@ -2,6 +2,7 @@ import IssueReporting
 import Sentry
 import ServiceManagement
 import SFSafeSymbols
+import ISORecorderShared
 import SwiftUI
 
 @main
@@ -59,7 +60,10 @@ struct ISORecorderApp: App {
 				NSApplication.shared.terminate(nil)
 			}
 		} label: {
-			Image(systemSymbol: .recordCircle)
+			MenuBarIcon(isActive: manager.isActive)
+
+//			Image(systemSymbol: .recordCircle)
+//				.foregroundColor(.red)
 		}
 
 		Window("ISO Recorder", id: "main") {
