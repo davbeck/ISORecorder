@@ -21,11 +21,11 @@ struct ISORecorderApp: App {
 
 			manager.start()
 
-			do {
-				try SMAppService.mainApp.register()
-			} catch {
-				reportIssue("failed to register app service: \(error)")
-			}
+//			do {
+//				try SMAppService.mainApp.register()
+//			} catch {
+//				reportIssue("failed to register app service: \(error)")
+//			}
 		}
 	}
 
@@ -61,9 +61,6 @@ struct ISORecorderApp: App {
 			}
 		} label: {
 			MenuBarIcon(isActive: manager.isActive)
-
-//			Image(systemSymbol: .recordCircle)
-//				.foregroundColor(.red)
 		}
 
 		Window("ISO Recorder", id: "main") {
