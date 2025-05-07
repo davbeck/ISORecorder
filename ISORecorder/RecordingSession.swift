@@ -21,8 +21,11 @@ actor StreamSession {
 		min(lastVideoTime, lastAudioTime)
 	}
 
-	init(player: NDIPlayer) {
+	var activeItem: String = ""
+
+	init(player: NDIPlayer, activeItem: String) {
 		self.player = player
+		self.activeItem = activeItem
 	}
 
 	private var runTask: Task<Void, Never>? {
@@ -34,7 +37,7 @@ actor StreamSession {
 	func start() {
 		guard runTask == nil else { return }
 
-		runTask = Task {
+		runTask = Task(priority: .high) {
 			do {
 				try await self.run()
 			} catch {
@@ -45,6 +48,14 @@ actor StreamSession {
 
 	func stop() {
 		runTask = nil
+	}
+
+	func update(activeItem: String) throws {
+		guard self.activeItem != activeItem else { return }
+		
+		self.activeItem = activeItem
+
+		try chop()
 	}
 
 	func chop() throws {
@@ -62,7 +73,8 @@ actor StreamSession {
 
 		try writerSessions.append(
 			WriterSession(
-				startTime: startTime
+				startTime: startTime,
+				name: activeItem
 			)
 		)
 	}
@@ -78,7 +90,10 @@ actor StreamSession {
 			lastAudioTime = startTime
 
 			try writerSessions = [
-				WriterSession(startTime: startTime),
+				WriterSession(
+					startTime: startTime,
+					name: activeItem
+				),
 			]
 
 			let clock: CMSyncProtocol
@@ -126,7 +141,9 @@ actor StreamSession {
 
 						let image = CIImage(cvPixelBuffer: pixelBuffer)
 
-						try writerSession.append(image, presentationTime: presentationTime, duration: duration)
+						try withExtendedLifetime(image) {
+							try writerSession.append(image, presentationTime: presentationTime, duration: duration)
+						}
 
 						lastVideoTime = presentationTime + duration
 					case .metadata:
@@ -181,10 +198,14 @@ final class WriterSession {
 
 	var endTime: CMTime?
 
+	var name: String
+
 	init(
-		startTime: CMTime
+		startTime: CMTime,
+		name: String
 	) throws {
 		self.startTime = startTime
+		self.name = name
 
 		let date = Date.now
 			.formatted(
@@ -194,15 +215,19 @@ final class WriterSession {
 					.dateTimeSeparator(.space)
 			)
 			.replacingOccurrences(of: ":", with: ".")
-		let name = "\(date) Sermon etc"
+		let filename: String
+		if name.isEmpty {
+			filename = date
+		} else {
+			filename = "\(date) \(name)"
+		}
 		let url = URL.moviesDirectory
 			.appending(component: "Recordings")
-			.appending(component: name)
+			.appending(component: filename)
 			.appendingPathExtension(for: .mpeg4Movie)
 
 		assetWriter = try AVAssetWriter(url: url, fileType: .mp4)
 		assetWriter.shouldOptimizeForNetworkUse = false
-//		assetWriter.outputFileTypeProfile = .mpeg4AppleHLS
 		assetWriter.movieFragmentInterval = .init(seconds: 60, preferredTimescale: 30)
 
 		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [

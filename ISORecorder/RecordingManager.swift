@@ -59,6 +59,7 @@ final class RecordingManager {
 	func start() {
 		self.trackProPresenterClients()
 		self.trackIsActive()
+		self.trackActiveItem()
 	}
 
 	func trackProPresenterClients() {
@@ -116,7 +117,10 @@ final class RecordingManager {
 		}
 		for input in inputs {
 			if recorders[input] == nil {
-				let recorder = StreamSession(player: NDIPlayer.player(for: input))
+				let recorder = StreamSession(
+					player: NDIPlayer.player(for: input),
+					activeItem: proPresenterClient?.activePlaylist?.presentation?.item?.name ?? ""
+				)
 				recorders[input] = recorder
 
 				Task {
@@ -133,6 +137,29 @@ final class RecordingManager {
 			}
 		}
 		recorders.removeAll()
+	}
+
+	func trackActiveItem() {
+		let activeItem = withObservationTracking {
+			self.proPresenterClient?.activePlaylist?.presentation?.item?.name
+		} onChange: { [weak self] in
+			guard let self else { return }
+			RunLoop.main.schedule {
+				MainActor.assumeIsolated {
+					self.trackActiveItem()
+				}
+			}
+		}
+
+		Task {
+			for recorder in recorders.values {
+				do {
+					try await recorder.update(activeItem: activeItem ?? "")
+				} catch {
+					print("failed to update active item \(error)")
+				}
+			}
+		}
 	}
 }
 
