@@ -11,18 +11,18 @@ actor StreamSession {
 	let player: NDIPlayer
 	let frameRate: CMTimeScale = 60
 
-	var lastVideoTime: CMTime = .zero
-	var lastAudioTime: CMTime = .zero
+	private var lastVideoTime: CMTime = .zero
+	private var lastAudioTime: CMTime = .zero
 
-	var maxTime: CMTime {
+	private var maxTime: CMTime {
 		max(lastVideoTime, lastAudioTime)
 	}
 
-	var minTime: CMTime {
+	private var minTime: CMTime {
 		min(lastVideoTime, lastAudioTime)
 	}
 
-	var activeItem: String = ""
+	private var activeItem: String = ""
 
 	init(player: NDIPlayer, activeItem: String) {
 		self.player = player
@@ -53,31 +53,18 @@ actor StreamSession {
 
 	func update(activeItem: String) throws {
 		guard self.activeItem != activeItem else { return }
-		
+
 		self.activeItem = activeItem
 
 		try chop()
 	}
 
 	func chop() throws {
-		let startTime: CMTime
-
 		if let last = writerSessions.last {
 			let endTime = maxTime
 
 			last.stop(at: endTime)
-
-			startTime = endTime
-		} else {
-			startTime = CMTime(seconds: 1, preferredTimescale: 30)
 		}
-
-		try writerSessions.append(
-			WriterSession(
-				startTime: startTime,
-				name: activeItem
-			)
-		)
 	}
 
 	private var writerSessions: [WriterSession] = []
@@ -90,44 +77,43 @@ actor StreamSession {
 			lastVideoTime = startTime
 			lastAudioTime = startTime
 
-			try writerSessions = [
-				WriterSession(
-					startTime: startTime,
-					name: activeItem
-				),
-			]
-
-			let clock: CMSyncProtocol
-			do {
-				let timebase = try CMTimebase(sourceClock: CMClock.hostTimeClock)
-				try timebase.setTime(startTime)
-				try timebase.setRate(1)
-				clock = timebase
-			} catch {
-				log.error(error)
-				clock = CMClock.hostTimeClock
-			}
-
 			let frames = player.frames()
 
 			for await frame in frames {
+				func writerSession(at presentationTime: CMTime) throws -> WriterSession? {
+					if let existing = writerSessions.first(where: { $0.isValid(for: presentationTime) }) {
+						return existing
+					} else if !writerSessions.contains(where: { $0.isCurrent() }) {
+						let writerSession = try WriterSession(
+							startTime: presentationTime,
+							name: activeItem
+						)
+						writerSessions.append(writerSession)
+
+						return writerSession
+					} else {
+						return nil
+					}
+				}
+
 				do {
 					switch frame {
 					case let .audio(frame):
-						let sampleBuffer = try frame.sampleBuffer(in: clock)
+						let sampleBuffer = try frame.sampleBuffer()
 
 						let presentationTime = sampleBuffer.outputPresentationTimeStamp
-						guard let writerSession = writerSessions.first(where: { $0.isValid(for: presentationTime) }) else { continue }
+
+						guard let writerSession = try writerSession(at: presentationTime) else { continue }
 
 						try writerSession.append(sampleBuffer)
 
 						lastAudioTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
 					case let .video(frame):
-						let presentationTime = frame.presentationTime(in: clock)
+						let presentationTime = frame.presentationTime()
 							.convertScale(frameRate, method: .default)
 						let duration = CMTime(value: 1, timescale: frameRate)
 
-						guard let writerSession = writerSessions.first(where: { $0.isValid(for: presentationTime) }) else { continue }
+						guard let writerSession = try writerSession(at: presentationTime) else { continue }
 
 						// ideally presentationTime == lastVideoTime (because we add duration) but frames could also be skipped
 						if presentationTime < lastVideoTime {
@@ -182,7 +168,9 @@ final class WriterSession {
 		case assetWriterVideoInputNotReady
 		case assetWriterAudioInputNotReady
 
+		case pixelBufferPoolUnavailable
 		case pixelBufferLockFailed(CVReturn)
+		case pixelBufferCreateFailed(CVReturn)
 	}
 
 	let assetWriter: AVAssetWriter
@@ -268,6 +256,7 @@ final class WriterSession {
 				AVVideoCompressionPropertiesKey: [
 					kVTCompressionPropertyKey_AverageBitRate: bitrate,
 					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
+//					kVTCompressionPropertyKey_TargetQualityForAlpha: 0.5, // also set AVVideoCodecKey to hevcWithAlpha and fileType to mov
 				],
 			]
 		)
@@ -330,13 +319,13 @@ final class WriterSession {
 			))
 
 		guard let pixelBufferPool = pixelBufferAdaptor.pixelBufferPool else {
-			fatalError("Pixel buffer asset writer input did not have a pixel buffer pool available; cannot retrieve frame")
+			throw Error.pixelBufferPoolUnavailable
 		}
 
 		var maybePixelBuffer: CVPixelBuffer?
 		let status = CVPixelBufferPoolCreatePixelBuffer(nil, pixelBufferPool, &maybePixelBuffer)
 		guard let pixelBuffer = maybePixelBuffer, status == kCVReturnSuccess else {
-			fatalError("Could not get pixel buffer from asset writer input; dropping frame (status \(status))")
+			throw Error.pixelBufferCreateFailed(status)
 		}
 
 		context.render(transformedImage, to: pixelBuffer)
@@ -371,11 +360,14 @@ final class WriterSession {
 			return
 		}
 
+		guard assetWriter.status == .writing else { return }
+
 		assetWriter.endSession(atSourceTime: endTime)
 		assetWriter.finishWriting {}
 	}
 
 	func isValid(for time: CMTime) -> Bool {
+		guard assetWriter.status == .writing else { return false }
 		guard time >= startTime else { return false }
 
 		if let endTime {
@@ -383,6 +375,10 @@ final class WriterSession {
 		}
 
 		return true
+	}
+	
+	func isCurrent() -> Bool {
+		return endTime != nil && assetWriter.status == .writing
 	}
 }
 
