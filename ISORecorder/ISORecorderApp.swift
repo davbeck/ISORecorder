@@ -1,18 +1,23 @@
+import ISORecorderShared
 import IssueReporting
 import Sentry
 import ServiceManagement
 import SFSafeSymbols
-import ISORecorderShared
+import Dependencies
+import Sharing
 import SwiftUI
 
 @main
 struct ISORecorderApp: App {
 	@Environment(\.openWindow) private var openWindow
+	@Dependency(\.context) private var context
+
+	@Shared(.configuration) private var configuration
 
 	let manager = RecordingManager()
 
 	init() {
-		if !isTesting {
+		if context == .live {
 			SentrySDK.start { options in
 				options.dsn = "https://556891b6c6d541e1e449cb3db6c66b6b@o4504271598583808.ingest.us.sentry.io/4509109948186624"
 //					options.debug = true // Enabled debug when first installing is always helpful
@@ -39,7 +44,7 @@ struct ISORecorderApp: App {
 				Button("Open Recordings Directory") {
 					NSWorkspace.shared.selectFile(
 						nil,
-						inFileViewerRootedAtPath: URL.moviesDirectory.appending(component: "Recordings").path(percentEncoded: false)
+						inFileViewerRootedAtPath: configuration.recordingDirectory.path(percentEncoded: false)
 					)
 				}
 			}

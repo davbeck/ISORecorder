@@ -94,6 +94,10 @@ final class RecordingManager {
 	}
 
 	var recorders: [String: StreamSession] = [:]
+	
+	var currentItemName: String {
+		proPresenterClient?.activePlaylist?.presentation?.item?.name ?? ""
+	}
 
 	func startCapture() {
 		let inputs = withObservationTracking {
@@ -119,7 +123,7 @@ final class RecordingManager {
 			if recorders[input] == nil {
 				let recorder = StreamSession(
 					player: NDIPlayer.player(for: input),
-					activeItem: proPresenterClient?.activePlaylist?.presentation?.item?.name ?? ""
+					activeItem: "\(currentItemName) \(input)"
 				)
 				recorders[input] = recorder
 
@@ -141,7 +145,7 @@ final class RecordingManager {
 
 	func trackActiveItem() {
 		let activeItem = withObservationTracking {
-			self.proPresenterClient?.activePlaylist?.presentation?.item?.name
+			self.currentItemName
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
@@ -154,22 +158,11 @@ final class RecordingManager {
 		Task {
 			for recorder in recorders.values {
 				do {
-					try await recorder.update(activeItem: activeItem ?? "")
+					try await recorder.update(activeItem: "\(activeItem) \(recorder.player.sourceName)")
 				} catch {
 					print("failed to update active item \(error)")
 				}
 			}
 		}
-	}
-}
-
-extension NDIRecorder {
-	convenience init?(inputName: String) {
-		guard let executableURL = Bundle.main.url(forAuxiliaryExecutable: "Application.Mac.NDI.Recording") else {
-			reportIssue("Application.Mac.NDI.Recording not found")
-			return nil
-		}
-
-		self.init(inputName: inputName, executableURL: executableURL)
 	}
 }

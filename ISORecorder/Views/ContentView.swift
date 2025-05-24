@@ -21,7 +21,8 @@ struct ContentView: View {
 	@Shared(.configuration) private var configuration
 
 	@State private var finder = NDIFindManager.shared
-
+	@State private var isFileImporterPresented: Bool = false
+	
 	var sources: [NDISource] {
 		finder?.sources ?? []
 	}
@@ -40,7 +41,7 @@ struct ContentView: View {
 					ForEach(disconnectedSources, id: \.self) { input in
 						Toggle("\(input) (Disconnected)", isOn: Binding($configuration).ndiSourceNames[contains: input])
 					}
-					
+
 					ForEach(sources) { source in
 						Toggle(source.name, isOn: Binding($configuration).ndiSourceNames[contains: source.name])
 					}
@@ -49,8 +50,31 @@ struct ContentView: View {
 			.listStyle(.bordered)
 
 			ConfigurationAutomationSourceView(source: Binding($configuration).proPresenter)
+			
+			HStack {
+				Text("Record to")
+				
+				Spacer()
+				
+				Text(configuration.recordingDirectory.path(percentEncoded: false))
+					.foregroundStyle(.secondary)
+				
+				Button("Choose Folder") {
+					isFileImporterPresented = true
+				}
+			}
 		}
 		.padding()
+		.fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.folder]) { result in
+			switch result {
+			case let .success(url):
+				$configuration.withLock {
+					$0.recordingDirectory = url
+				}
+			case let .failure(error):
+				print(error)
+			}
+		}
 	}
 }
 

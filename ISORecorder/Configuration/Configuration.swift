@@ -12,12 +12,17 @@ public struct Configuration: Codable, Equatable, Sendable {
 	public var ndiSourceNames: Set<String> = []
 	public var proPresenter: ProPresenter = .init()
 
+	public static let defaultRecordingDirectoryURL = URL.moviesDirectory.appending(component: "Recordings")
+	public var recordingDirectory: URL
+
 	public init(
 		ndiSourceNames: Set<String> = [],
-		proPresenter: ProPresenter = .init()
+		proPresenter: ProPresenter = .init(),
+		recordingDirectory: URL = Configuration.defaultRecordingDirectoryURL
 	) {
 		self.ndiSourceNames = ndiSourceNames
 		self.proPresenter = proPresenter
+		self.recordingDirectory = recordingDirectory
 	}
 
 	public init(from decoder: any Decoder) throws {
@@ -25,6 +30,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 
 		ndiSourceNames = try container.decodeIfPresent(Set<String>.self, forKey: .ndiSourceNames) ?? []
 		proPresenter = try container.decodeIfPresent(ProPresenter.self, forKey: .proPresenter) ?? .init()
+		recordingDirectory = try container.decodeIfPresent(URL.self, forKey: .recordingDirectory) ?? Configuration.defaultRecordingDirectoryURL
 	}
 
 	public struct ProPresenter: Codable, Hashable, Sendable {

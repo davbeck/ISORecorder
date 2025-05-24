@@ -4,6 +4,7 @@ import CoreImage
 import IssueReporting
 import Metal
 import NDI
+import Sharing
 import VideoToolbox
 
 actor StreamSession {
@@ -204,29 +205,43 @@ final class WriterSession {
 		startTime: CMTime,
 		name: String
 	) throws {
+		@Shared(.configuration) var configuration
+
 		self.startTime = startTime
 		self.name = name
 
-		let date = Date.now
-			.formatted(
-				.iso8601
-					.year().month().day()
-					.time(includingFractionalSeconds: false)
-					.dateTimeSeparator(.space)
+		let date = Date.now.formatted(
+			Date.ISO8601FormatStyle(
+				dateSeparator: .dash,
+				timeZone: .autoupdatingCurrent
 			)
-			.replacingOccurrences(of: ":", with: ".")
-		let filename: String
+			.year().month().day()
+		)
+		let time = Date.now.formatted(
+			Date.ISO8601FormatStyle(
+				dateSeparator: .dash,
+				timeZone: .autoupdatingCurrent
+			)
+			.time(includingFractionalSeconds: true)
+		)
+		.replacingOccurrences(of: ":", with: ".")
+		let section: String
 		if name.isEmpty {
-			filename = date
+			section = time
 		} else {
-			filename = "\(date) \(name)"
+			section = "\(time) \(name)"
 		}
-		let url = URL.moviesDirectory
-			.appending(component: "Recordings")
-			.appending(component: filename)
-			.appendingPathExtension(for: .mpeg4Movie)
+		let url = configuration.recordingDirectory
+			.appending(component: date)
+			.appending(component: section)
+			.appendingPathExtension(for: UTType.quickTimeMovie)
 
-		assetWriter = try AVAssetWriter(url: url, fileType: .mp4)
+		try FileManager.default.createDirectory(
+			at: url.deletingLastPathComponent(),
+			withIntermediateDirectories: true
+		)
+
+		assetWriter = try AVAssetWriter(url: url, fileType: .mov)
 		assetWriter.shouldOptimizeForNetworkUse = false
 		assetWriter.movieFragmentInterval = .init(seconds: 60, preferredTimescale: 30)
 
