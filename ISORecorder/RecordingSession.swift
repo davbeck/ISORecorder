@@ -9,7 +9,6 @@ import VideoToolbox
 
 actor StreamSession {
 	let player: NDIPlayer
-	let frameRate: CMTimeScale = 60
 
 	private var lastVideoTime: CMTime = .zero
 	private var lastAudioTime: CMTime = .zero
@@ -60,14 +59,21 @@ actor StreamSession {
 	}
 
 	func chop() throws {
-		if let last = writerSessions.last {
-			let endTime = maxTime
+		if let last = audioWriterSessions.last {
+			let endTime = lastAudioTime
+
+			last.stop(at: endTime)
+		}
+
+		if let last = videoWriterSessions.last {
+			let endTime = lastVideoTime
 
 			last.stop(at: endTime)
 		}
 	}
 
-	private var writerSessions: [WriterSession] = []
+	private var audioWriterSessions: [AudioWriterSession] = []
+	private var videoWriterSessions: [VideoWriterSession] = []
 
 	func run() async throws {
 		while !Task.isCancelled {
@@ -80,22 +86,6 @@ actor StreamSession {
 			let frames = player.frames()
 
 			for await frame in frames {
-				func writerSession(at presentationTime: CMTime) throws -> WriterSession? {
-					if let existing = writerSessions.first(where: { $0.isValid(for: presentationTime) }) {
-						return existing
-					} else if !writerSessions.contains(where: { $0.isCurrent() }) {
-						let writerSession = try WriterSession(
-							startTime: presentationTime,
-							name: activeItem
-						)
-						writerSessions.append(writerSession)
-
-						return writerSession
-					} else {
-						return nil
-					}
-				}
-
 				do {
 					switch frame {
 					case let .audio(frame):
@@ -103,17 +93,49 @@ actor StreamSession {
 
 						let presentationTime = sampleBuffer.outputPresentationTimeStamp
 
-						guard let writerSession = try writerSession(at: presentationTime) else { continue }
+						let writerSession: AudioWriterSession
+						if let existing = audioWriterSessions.first(where: { $0.isValid(for: presentationTime) }) {
+							writerSession = existing
+						} else if !audioWriterSessions.contains(where: { $0.isCurrent() }) {
+							writerSession = try AudioWriterSession(
+								startTime: presentationTime,
+								name: activeItem
+							)
+							audioWriterSessions.append(writerSession)
+						} else {
+							continue
+						}
 
-						try writerSession.append(sampleBuffer)
+						try writerSession.appendAudio(sampleBuffer)
 
 						lastAudioTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
 					case let .video(frame):
 						let presentationTime = frame.presentationTime()
-							.convertScale(frameRate, method: .default)
-						let duration = CMTime(value: 1, timescale: frameRate)
 
-						guard let writerSession = try writerSession(at: presentationTime) else { continue }
+						let writerSession: VideoWriterSession
+						if let existing = videoWriterSessions.first(where: { $0.isValid(for: presentationTime) }) {
+							if existing.size == frame.resolution {
+								writerSession = existing
+							} else {
+								existing.stop(at: lastVideoTime)
+
+								writerSession = try VideoWriterSession(
+									startTime: presentationTime,
+									name: activeItem,
+									size: frame.resolution
+								)
+								videoWriterSessions.append(writerSession)
+							}
+						} else if !videoWriterSessions.contains(where: { $0.isCurrent() }) {
+							writerSession = try VideoWriterSession(
+								startTime: presentationTime,
+								name: activeItem,
+								size: frame.resolution
+							)
+							videoWriterSessions.append(writerSession)
+						} else {
+							continue
+						}
 
 						// ideally presentationTime == lastVideoTime (because we add duration) but frames could also be skipped
 						if presentationTime < lastVideoTime {
@@ -121,18 +143,14 @@ actor StreamSession {
 							continue
 						}
 
-						guard let pixelBuffer = frame.pixelBuffer else {
+						guard let sampleBuffer = frame.sampleBuffer else {
 							fatalError("could not create ndi sample buffer")
 							continue
 						}
 
-						let image = CIImage(cvPixelBuffer: pixelBuffer)
+						try writerSession.appendVideo(sampleBuffer)
 
-						try withExtendedLifetime(image) {
-							try writerSession.append(image, presentationTime: presentationTime, duration: duration)
-						}
-
-						lastVideoTime = presentationTime + duration
+						lastVideoTime = presentationTime
 					case .metadata:
 						print("metadata")
 					case .statusChange:
@@ -143,9 +161,13 @@ actor StreamSession {
 						print("unknown")
 					}
 
-					while let first = writerSessions.first, let endTime = first.endTime, endTime < minTime {
+					while let first = audioWriterSessions.first, let endTime = first.endTime, endTime < minTime {
 						first.close()
-						writerSessions.removeAll(where: { $0 === first })
+						audioWriterSessions.removeAll(where: { $0 === first })
+					}
+					while let first = videoWriterSessions.first, let endTime = first.endTime, endTime < minTime {
+						first.close()
+						videoWriterSessions.removeAll(where: { $0 === first })
 					}
 				} catch {
 					log.error(error)
@@ -156,14 +178,18 @@ actor StreamSession {
 			}
 		}
 
-		for writerSession in writerSessions {
+		for writerSession in audioWriterSessions {
+			writerSession.stop(at: maxTime)
+			writerSession.close()
+		}
+		for writerSession in videoWriterSessions {
 			writerSession.stop(at: maxTime)
 			writerSession.close()
 		}
 	}
 }
 
-final class WriterSession {
+class WriterSession {
 	enum Error: Swift.Error {
 		case assetWriterVideoInputNotReady
 		case assetWriterAudioInputNotReady
@@ -175,15 +201,7 @@ final class WriterSession {
 
 	let assetWriter: AVAssetWriter
 
-	let audioInput: AVAssetWriterInput
-
-	let videoInput: AVAssetWriterInput
-	let pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor
-	let context: CIContext
-
 	var startTime: CMTime
-
-	let size: CGSize
 
 	var endTime: CMTime?
 
@@ -191,7 +209,8 @@ final class WriterSession {
 
 	init(
 		startTime: CMTime,
-		name: String
+		name: String,
+		type: AVFileType
 	) throws {
 		@Shared(.configuration) var configuration
 
@@ -222,128 +241,18 @@ final class WriterSession {
 		let url = configuration.recordingDirectory
 			.appending(component: date)
 			.appending(component: section)
-			.appendingPathExtension(for: UTType.quickTimeMovie)
+			.appendingPathExtension(for: UTType(type.rawValue) ?? .quickTimeMovie)
 
 		try FileManager.default.createDirectory(
 			at: url.deletingLastPathComponent(),
 			withIntermediateDirectories: true
 		)
 
-		assetWriter = try AVAssetWriter(url: url, fileType: .mov)
+		assetWriter = try AVAssetWriter(url: url, fileType: type)
 		assetWriter.shouldOptimizeForNetworkUse = false
 		assetWriter.movieFragmentInterval = .init(seconds: 60, preferredTimescale: 30)
 
-		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-			AVFormatIDKey: kAudioFormatMPEG4AAC,
-
-			AVSampleRateKey: 48000,
-			AVNumberOfChannelsKey: 1,
-			AVEncoderBitRateKey: 128 * 1024,
-		])
-		audioInput.expectsMediaDataInRealTime = true
-		assetWriter.add(audioInput)
-
-		// TODO: detect source size?
-		size = CGSize(width: 1920 * 2, height: 1080 * 2)
-		let bitrate = 30 * 1000 * 1000
-		videoInput = AVAssetWriterInput(
-			mediaType: .video,
-			outputSettings: [
-				AVVideoCodecKey: AVVideoCodecType.hevc,
-				AVVideoWidthKey: size.width,
-				AVVideoHeightKey: size.height,
-
-				AVVideoCompressionPropertiesKey: [
-					kVTCompressionPropertyKey_AverageBitRate: bitrate,
-					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
-//					kVTCompressionPropertyKey_TargetQualityForAlpha: 0.5, // also set AVVideoCodecKey to hevcWithAlpha and fileType to mov
-				],
-			]
-		)
-		videoInput.expectsMediaDataInRealTime = true
-		pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
-			assetWriterInput: videoInput,
-			sourcePixelBufferAttributes: [
-				kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-				kCVPixelBufferWidthKey as String: size.width,
-				kCVPixelBufferHeightKey as String: size.height,
-				kCVPixelBufferMetalCompatibilityKey as String: true,
-			]
-		)
-		context = CIContext(options: [
-			.workingColorSpace: NSNull(),
-			.outputColorSpace: NSNull(),
-			.allowLowPower: true,
-		])
-		assetWriter.add(videoInput)
-
 		assetWriter.initialSegmentStartTime = startTime
-		assetWriter.startWriting()
-		assetWriter.startSession(atSourceTime: startTime)
-	}
-
-	func append(_ sampleBuffer: CMSampleBuffer) throws {
-		try assetWriter.checkWritable()
-
-		guard audioInput.isReadyForMoreMediaData else {
-			throw Error.assetWriterAudioInputNotReady
-		}
-
-		if !audioInput.append(sampleBuffer) {
-			try assetWriter.checkWritable()
-			fatalError("append failed but no error?")
-		}
-	}
-
-	func append(_ image: CIImage, presentationTime: CMTime, duration: CMTime) throws {
-		try assetWriter.checkWritable()
-
-		guard pixelBufferAdaptor.assetWriterInput.isReadyForMoreMediaData else {
-			throw Error.assetWriterVideoInputNotReady
-		}
-
-		let size = AVMakeRect(
-			aspectRatio: image.extent.size,
-			insideRect: CGRect(
-				origin: .zero,
-				size: CGSize(
-					width: size.width,
-					height: size.height
-				)
-			)
-		)
-		let transformedImage = image
-			.transformed(by: CGAffineTransform(
-				scaleX: size.size.width / image.extent.size.width,
-				y: size.size.height / image.extent.size.height
-			))
-
-		guard let pixelBufferPool = pixelBufferAdaptor.pixelBufferPool else {
-			throw Error.pixelBufferPoolUnavailable
-		}
-
-		var maybePixelBuffer: CVPixelBuffer?
-		let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pixelBufferPool, &maybePixelBuffer)
-		guard let pixelBuffer = maybePixelBuffer, status == kCVReturnSuccess else {
-			throw Error.pixelBufferCreateFailed(status)
-		}
-
-		context.render(transformedImage, to: pixelBuffer)
-
-		let lockStatus = CVPixelBufferLockBaseAddress(pixelBuffer, [])
-		guard lockStatus == kCVReturnSuccess else {
-			throw Error.pixelBufferLockFailed(lockStatus)
-		}
-		defer { assert(CVPixelBufferUnlockBaseAddress(pixelBuffer, []) == kCVReturnSuccess) }
-
-		let result = pixelBufferAdaptor.append(
-			pixelBuffer,
-			withPresentationTime: presentationTime
-		)
-
-		if !result {
-			try assetWriter.checkWritable()
-		}
 	}
 
 	func stop(at time: CMTime) {
@@ -352,9 +261,6 @@ final class WriterSession {
 	}
 
 	func close() {
-		audioInput.markAsFinished()
-		videoInput.markAsFinished()
-
 		guard let endTime else {
 			assetWriter.cancelWriting()
 			return
@@ -376,9 +282,110 @@ final class WriterSession {
 
 		return true
 	}
-	
+
 	func isCurrent() -> Bool {
-		return endTime != nil && assetWriter.status == .writing
+		endTime != nil && assetWriter.status == .writing
+	}
+}
+
+final class AudioWriterSession: WriterSession {
+	let audioInput: AVAssetWriterInput
+
+	init(
+		startTime: CMTime,
+		name: String
+	) throws {
+		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
+			AVFormatIDKey: kAudioFormatMPEG4AAC,
+
+			AVSampleRateKey: 48000,
+			AVNumberOfChannelsKey: 1,
+			AVEncoderBitRateKey: 128 * 1024,
+		])
+
+		try super.init(startTime: startTime, name: name, type: .m4a)
+
+		audioInput.expectsMediaDataInRealTime = true
+		assetWriter.add(audioInput)
+
+		assetWriter.startWriting()
+		assetWriter.startSession(atSourceTime: startTime)
+	}
+
+	func appendAudio(_ sampleBuffer: CMSampleBuffer) throws {
+		try assetWriter.checkWritable()
+
+		guard audioInput.isReadyForMoreMediaData else {
+			throw Error.assetWriterAudioInputNotReady
+		}
+
+		if !audioInput.append(sampleBuffer) {
+			try assetWriter.checkWritable()
+			fatalError("append failed but no error?")
+		}
+	}
+
+	override func close() {
+		audioInput.markAsFinished()
+
+		super.close()
+	}
+}
+
+final class VideoWriterSession: WriterSession {
+	let videoInput: AVAssetWriterInput
+
+	let size: CGSize
+
+	init(
+		startTime: CMTime,
+		name: String,
+		size: CGSize
+	) throws {
+		self.size = size
+
+		let bitrate = 15 * 1000 * 1000
+		videoInput = AVAssetWriterInput(
+			mediaType: .video,
+			outputSettings: [
+				AVVideoCodecKey: AVVideoCodecType.hevc,
+				AVVideoWidthKey: size.width,
+				AVVideoHeightKey: size.height,
+
+				AVVideoCompressionPropertiesKey: [
+					kVTCompressionPropertyKey_AverageBitRate: bitrate,
+					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
+//					kVTCompressionPropertyKey_TargetQualityForAlpha: 0.5, // also set AVVideoCodecKey to hevcWithAlpha and fileType to mov
+				],
+			]
+		)
+
+		try super.init(startTime: startTime, name: name, type: .mov)
+
+		videoInput.expectsMediaDataInRealTime = true
+		assetWriter.add(videoInput)
+
+		assetWriter.startWriting()
+		assetWriter.startSession(atSourceTime: startTime)
+	}
+
+	func appendVideo(_ sampleBuffer: CMSampleBuffer) throws {
+		try assetWriter.checkWritable()
+
+		guard videoInput.isReadyForMoreMediaData else {
+			throw Error.assetWriterVideoInputNotReady
+		}
+
+		if !videoInput.append(sampleBuffer) {
+			try assetWriter.checkWritable()
+			fatalError("append failed but no error?")
+		}
+	}
+
+	override func close() {
+		videoInput.markAsFinished()
+
+		super.close()
 	}
 }
 
