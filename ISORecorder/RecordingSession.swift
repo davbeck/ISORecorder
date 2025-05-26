@@ -323,7 +323,7 @@ final class WriterSession {
 		}
 
 		var maybePixelBuffer: CVPixelBuffer?
-		let status = CVPixelBufferPoolCreatePixelBuffer(nil, pixelBufferPool, &maybePixelBuffer)
+		let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pixelBufferPool, &maybePixelBuffer)
 		guard let pixelBuffer = maybePixelBuffer, status == kCVReturnSuccess else {
 			throw Error.pixelBufferCreateFailed(status)
 		}
