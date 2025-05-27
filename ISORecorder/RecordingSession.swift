@@ -151,8 +151,8 @@ actor StreamSession {
 						try writerSession.appendVideo(sampleBuffer)
 
 						lastVideoTime = presentationTime
-					case .metadata:
-						print("metadata")
+					case .metadata(let frame):
+						print("metadata", frame.value as Any)
 					case .statusChange:
 						print("statusChange")
 					case .none:
@@ -171,7 +171,6 @@ actor StreamSession {
 					}
 				} catch {
 					log.error(error)
-					reportIssue("writing failed: \(error)")
 
 					try chop()
 				}
