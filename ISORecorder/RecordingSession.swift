@@ -294,7 +294,11 @@ final class VideoWriterSession: WriterSession {
 	) throws {
 		self.size = size
 
-		let bitrate = 15 * 1000 * 1000
+		let bitrate = if size.width * size.height > 1920 * 1080 {
+			15 * 1000 * 1000
+		} else {
+			8 * 1000 * 1000
+		}
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
 			outputSettings: [
