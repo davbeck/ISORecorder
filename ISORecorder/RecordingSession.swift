@@ -59,21 +59,22 @@ actor StreamSession {
 	}
 
 	func chop() throws {
-		if let last = audioWriterSessions.last {
-			let endTime = lastAudioTime
+		audioWriterSession = nil
 
-			last.stop(at: endTime)
-		}
+		videoWriterSession = nil
+	}
 
-		if let last = videoWriterSessions.last {
-			let endTime = lastVideoTime
-
-			last.stop(at: endTime)
+	private var audioWriterSession: AudioWriterSession? {
+		didSet {
+			oldValue?.stop(at: lastAudioTime)
 		}
 	}
 
-	private var audioWriterSessions: [AudioWriterSession] = []
-	private var videoWriterSessions: [VideoWriterSession] = []
+	private var videoWriterSession: VideoWriterSession? {
+		didSet {
+			oldValue?.stop(at: lastVideoTime)
+		}
+	}
 
 	func run() async throws {
 		while !Task.isCancelled {
@@ -86,61 +87,50 @@ actor StreamSession {
 			let frames = player.frames()
 
 			for await frame in frames {
-				do {
-					switch frame {
-					case let .audio(frame):
+				switch frame {
+				case let .audio(frame):
+					do {
 						let sampleBuffer = try frame.sampleBuffer()
 
 						let presentationTime = sampleBuffer.outputPresentationTimeStamp
 
 						let writerSession: AudioWriterSession
-						if let existing = audioWriterSessions.first(where: { $0.isValid(for: presentationTime) }) {
+						if let existing = audioWriterSession, existing.isValid(for: presentationTime) {
 							writerSession = existing
-						} else if !audioWriterSessions.contains(where: { $0.isCurrent() }) {
+						} else {
 							writerSession = try AudioWriterSession(
 								startTime: presentationTime,
 								name: activeItem
 							)
-							audioWriterSessions.append(writerSession)
-						} else {
-							continue
+							audioWriterSession = writerSession
 						}
 
 						try writerSession.appendAudio(sampleBuffer)
 
 						lastAudioTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
-					case let .video(frame):
+					} catch {
+						log.error(error)
+						audioWriterSession = nil
+					}
+				case let .video(frame):
+					do {
 						let presentationTime = frame.presentationTime()
 
-						let writerSession: VideoWriterSession
-						if let existing = videoWriterSessions.first(where: { $0.isValid(for: presentationTime) }) {
-							if existing.size == frame.resolution {
-								writerSession = existing
-							} else {
-								existing.stop(at: lastVideoTime)
+						if presentationTime < lastVideoTime {
+							log.debug("video frame too soon, skipping")
+							continue
+						}
 
-								writerSession = try VideoWriterSession(
-									startTime: presentationTime,
-									name: activeItem,
-									size: frame.resolution
-								)
-								videoWriterSessions.append(writerSession)
-							}
-						} else if !videoWriterSessions.contains(where: { $0.isCurrent() }) {
+						let writerSession: VideoWriterSession
+						if let existing = videoWriterSession, existing.isValid(for: presentationTime), existing.size == frame.resolution {
+							writerSession = existing
+						} else {
 							writerSession = try VideoWriterSession(
 								startTime: presentationTime,
 								name: activeItem,
 								size: frame.resolution
 							)
-							videoWriterSessions.append(writerSession)
-						} else {
-							continue
-						}
-
-						// ideally presentationTime == lastVideoTime (because we add duration) but frames could also be skipped
-						if presentationTime < lastVideoTime {
-							log.debug("video frame too soon, skipping")
-							continue
+							videoWriterSession = writerSession
 						}
 
 						guard let sampleBuffer = frame.sampleBuffer else {
@@ -151,48 +141,29 @@ actor StreamSession {
 						try writerSession.appendVideo(sampleBuffer)
 
 						lastVideoTime = presentationTime
-					case .metadata(let frame):
-						print("metadata", frame.value as Any)
-					case .statusChange:
-						print("statusChange")
-					case .none:
-						print("none")
-					case .unknown:
-						print("unknown")
+					} catch {
+						log.error(error)
+						videoWriterSession = nil
 					}
-
-					while let first = audioWriterSessions.first, let endTime = first.endTime, endTime < minTime {
-						first.close()
-						audioWriterSessions.removeAll(where: { $0 === first })
-					}
-					while let first = videoWriterSessions.first, let endTime = first.endTime, endTime < minTime {
-						first.close()
-						videoWriterSessions.removeAll(where: { $0 === first })
-					}
-				} catch {
-					log.error(error)
-
-					try chop()
+				case let .metadata(frame):
+					print("metadata", frame.value as Any)
+				case .statusChange:
+					print("statusChange")
+				case .none:
+					print("none")
+				case .unknown:
+					print("unknown")
 				}
 			}
 		}
 
-		for writerSession in audioWriterSessions {
-			writerSession.stop(at: maxTime)
-			writerSession.close()
-		}
-		for writerSession in videoWriterSessions {
-			writerSession.stop(at: maxTime)
-			writerSession.close()
-		}
+		audioWriterSession?.stop(at: lastAudioTime)
+		videoWriterSession?.stop(at: lastVideoTime)
 	}
 }
 
 class WriterSession {
 	enum Error: Swift.Error {
-		case assetWriterVideoInputNotReady
-		case assetWriterAudioInputNotReady
-
 		case pixelBufferPoolUnavailable
 		case pixelBufferLockFailed(CVReturn)
 		case pixelBufferCreateFailed(CVReturn)
@@ -201,8 +172,6 @@ class WriterSession {
 	let assetWriter: AVAssetWriter
 
 	var startTime: CMTime
-
-	var endTime: CMTime?
 
 	var name: String
 
@@ -254,17 +223,7 @@ class WriterSession {
 		assetWriter.initialSegmentStartTime = startTime
 	}
 
-	func stop(at time: CMTime) {
-		guard endTime == nil else { return }
-		self.endTime = time
-	}
-
-	func close() {
-		guard let endTime else {
-			assetWriter.cancelWriting()
-			return
-		}
-
+	func stop(at endTime: CMTime) {
 		guard assetWriter.status == .writing else { return }
 
 		assetWriter.endSession(atSourceTime: endTime)
@@ -275,15 +234,7 @@ class WriterSession {
 		guard assetWriter.status == .writing else { return false }
 		guard time >= startTime else { return false }
 
-		if let endTime {
-			return time < endTime
-		}
-
 		return true
-	}
-
-	func isCurrent() -> Bool {
-		endTime != nil && assetWriter.status == .writing
 	}
 }
 
@@ -315,19 +266,19 @@ final class AudioWriterSession: WriterSession {
 		try assetWriter.checkWritable()
 
 		guard audioInput.isReadyForMoreMediaData else {
-			throw Error.assetWriterAudioInputNotReady
+			print("audioInput not ready")
+			return
 		}
 
 		if !audioInput.append(sampleBuffer) {
 			try assetWriter.checkWritable()
-			fatalError("append failed but no error?")
 		}
 	}
 
-	override func close() {
+	override func stop(at endTime: CMTime) {
 		audioInput.markAsFinished()
 
-		super.close()
+		super.stop(at: endTime)
 	}
 }
 
@@ -372,7 +323,8 @@ final class VideoWriterSession: WriterSession {
 		try assetWriter.checkWritable()
 
 		guard videoInput.isReadyForMoreMediaData else {
-			throw Error.assetWriterVideoInputNotReady
+			print("videoInput not ready")
+			return
 		}
 
 		if !videoInput.append(sampleBuffer) {
@@ -381,10 +333,10 @@ final class VideoWriterSession: WriterSession {
 		}
 	}
 
-	override func close() {
+	override func stop(at endTime: CMTime) {
 		videoInput.markAsFinished()
 
-		super.close()
+		super.stop(at: endTime)
 	}
 }
 
