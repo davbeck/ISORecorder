@@ -20,34 +20,11 @@ extension Set {
 struct ContentView: View {
 	@Shared(.configuration) private var configuration
 
-	@State private var finder = NDIFindManager.shared
 	@State private var isFileImporterPresented: Bool = false
-	
-	var sources: [NDISource] {
-		finder?.sources ?? []
-	}
-
-	var disconnectedSources: [String] {
-		configuration.ndiSourceNames.sorted()
-			.filter { input in
-				!sources.contains(where: { $0.name == input })
-			}
-	}
 
 	var body: some View {
 		VStack {
-			List {
-				Section("NDI Sources") {
-					ForEach(disconnectedSources, id: \.self) { input in
-						Toggle("\(input) (Disconnected)", isOn: Binding($configuration).ndiSourceNames[contains: input])
-					}
-
-					ForEach(sources) { source in
-						Toggle(source.name, isOn: Binding($configuration).ndiSourceNames[contains: source.name])
-					}
-				}
-			}
-			.listStyle(.bordered)
+			SourceList()
 
 			ConfigurationAutomationSourceView(source: Binding($configuration).proPresenter)
 			

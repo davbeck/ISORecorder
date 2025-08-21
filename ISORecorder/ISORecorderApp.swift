@@ -1,9 +1,9 @@
+import Dependencies
 import ISORecorderShared
 import IssueReporting
 import Sentry
 import ServiceManagement
 import SFSafeSymbols
-import Dependencies
 import Sharing
 import SwiftUI
 
@@ -24,7 +24,9 @@ struct ISORecorderApp: App {
 				options.sendDefaultPii = true
 			}
 
-			manager.start()
+			Task { [manager] in
+				await manager.start()
+			}
 
 //			do {
 //				try SMAppService.mainApp.register()

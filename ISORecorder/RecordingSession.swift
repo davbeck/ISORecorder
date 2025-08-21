@@ -8,7 +8,7 @@ import Sharing
 import VideoToolbox
 
 actor StreamSession {
-	let player: NDIPlayer
+	let frameSource: any FrameSource
 
 	private var lastVideoTime: CMTime = .zero
 	private var lastAudioTime: CMTime = .zero
@@ -23,8 +23,8 @@ actor StreamSession {
 
 	private var activeItem: String = ""
 
-	init(player: NDIPlayer, activeItem: String) {
-		self.player = player
+	init(frameSource: any FrameSource, activeItem: String) {
+		self.frameSource = frameSource
 		self.activeItem = activeItem
 	}
 
@@ -84,13 +84,16 @@ actor StreamSession {
 			lastVideoTime = startTime
 			lastAudioTime = startTime
 
-			let frames = player.frames()
+			let frames = frameSource.frames()
 
 			for await frame in frames {
 				switch frame {
 				case let .audio(frame):
 					do {
-						let sampleBuffer = try frame.sampleBuffer()
+						guard let sampleBuffer = frame.sampleBuffer else {
+							fatalError("could not create ndi sample buffer")
+							continue
+						}
 
 						let presentationTime = sampleBuffer.outputPresentationTimeStamp
 
@@ -114,7 +117,7 @@ actor StreamSession {
 					}
 				case let .video(frame):
 					do {
-						let presentationTime = frame.presentationTime()
+						let presentationTime = frame.presentationTime
 
 						if presentationTime < lastVideoTime {
 							log.debug("video frame too soon, skipping")
@@ -145,14 +148,6 @@ actor StreamSession {
 						log.error(error)
 						videoWriterSession = nil
 					}
-				case let .metadata(frame):
-					print("metadata", frame.value as Any)
-				case .statusChange:
-					print("statusChange")
-				case .none:
-					print("none")
-				case .unknown:
-					print("unknown")
 				}
 			}
 		}

@@ -1,3 +1,4 @@
+import AVFoundation
 import Cocoa
 import IssueReporting
 import NDI
@@ -56,10 +57,21 @@ final class RecordingManager {
 		proPresenterClientTask?.cancel()
 	}
 
-	func start() {
+	func start() async {
+		await authorize(.audio)
+		await authorize(.video)
+
 		self.trackProPresenterClients()
 		self.trackIsActive()
 		self.trackActiveItem()
+	}
+
+	func authorize(_ type: AVMediaType) async {
+		let status = AVCaptureDevice.authorizationStatus(for: type)
+
+		if status == .notDetermined {
+			await AVCaptureDevice.requestAccess(for: type)
+		}
 	}
 
 	func trackProPresenterClients() {
@@ -93,15 +105,25 @@ final class RecordingManager {
 		}
 	}
 
-	var recorders: [String: StreamSession] = [:]
-	
+	var recorders: [AnyHashable: StreamSession] = [:]
+
 	var currentItemName: String {
 		proPresenterClient?.activePlaylist?.presentation?.item?.name ?? ""
 	}
 
 	func startCapture() {
-		let inputs = withObservationTracking {
-			configuration.ndiSourceNames
+		let frameSources: [any FrameSource] = withObservationTracking {
+			var frameSources: [any FrameSource] = []
+			frameSources.append(contentsOf:
+				configuration.ndiSourceNames
+					.map { NDIFrameSource(player: NDIPlayer.player(for: $0)) }
+			)
+			frameSources.append(contentsOf:
+				configuration.videoDeviceIDs.union(configuration.audioDeviceIDs)
+					.compactMap { AVDeviceFrameSource(deviceID: $0) }
+			)
+
+			return frameSources
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
@@ -112,20 +134,20 @@ final class RecordingManager {
 		}
 
 		for recorder in recorders.values {
-			if !inputs.contains(recorder.player.sourceName) {
-				recorders.removeValue(forKey: recorder.player.sourceName)
+			if !frameSources.contains(where: { $0.sourceID == recorder.frameSource.sourceID }) {
+				recorders.removeValue(forKey: recorder.frameSource.sourceID)
 				Task {
 					await recorder.stop()
 				}
 			}
 		}
-		for input in inputs {
-			if recorders[input] == nil {
+		for source in frameSources {
+			if recorders[source.sourceID] == nil {
 				let recorder = StreamSession(
-					player: NDIPlayer.player(for: input),
-					activeItem: "\(currentItemName) \(input)"
+					frameSource: source,
+					activeItem: "\(currentItemName) \(source.name)"
 				)
-				recorders[input] = recorder
+				recorders[source.sourceID] = recorder
 
 				Task {
 					await recorder.start()
@@ -158,7 +180,7 @@ final class RecordingManager {
 		Task {
 			for recorder in recorders.values {
 				do {
-					try await recorder.update(activeItem: "\(activeItem) \(recorder.player.sourceName)")
+					try await recorder.update(activeItem: "\(activeItem) \(recorder.frameSource.name)")
 				} catch {
 					print("failed to update active item \(error)")
 				}
