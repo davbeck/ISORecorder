@@ -289,14 +289,56 @@ final class VideoWriterSession: WriterSession {
 	) throws {
 		self.size = size
 
+		// h.264
+		let bitrate = if size.width * size.height > 1920 * 1080 {
+			30 * 1000 * 1000
+		} else {
+			15 * 1000 * 1000
+		}
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
 			outputSettings: [
-				AVVideoCodecKey: AVVideoCodecType.proRes422, // proRes4444 for alpha
+				AVVideoCodecKey: AVVideoCodecType.h264,
 				AVVideoWidthKey: size.width,
 				AVVideoHeightKey: size.height,
+
+				AVVideoCompressionPropertiesKey: [
+					kVTCompressionPropertyKey_AverageBitRate: bitrate,
+					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_5_2,
+				],
 			]
 		)
+
+		// hevc
+//		let bitrate = if size.width * size.height > 1920 * 1080 {
+//			15 * 1000 * 1000
+//		} else {
+//			8 * 1000 * 1000
+//		}
+//		videoInput = AVAssetWriterInput(
+//			mediaType: .video,
+//			outputSettings: [
+//				AVVideoCodecKey: AVVideoCodecType.hevc,
+//				AVVideoWidthKey: size.width,
+//				AVVideoHeightKey: size.height,
+//
+//				AVVideoCompressionPropertiesKey: [
+//					kVTCompressionPropertyKey_AverageBitRate: bitrate,
+//					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
+//					//					kVTCompressionPropertyKey_TargetQualityForAlpha: 0.5, // also set AVVideoCodecKey to hevcWithAlpha and fileType to mov
+//				],
+//			]
+//		)
+
+		// prores
+//		videoInput = AVAssetWriterInput(
+//			mediaType: .video,
+//			outputSettings: [
+//				AVVideoCodecKey: AVVideoCodecType.proRes422, // proRes4444 for alpha
+//				AVVideoWidthKey: size.width,
+//				AVVideoHeightKey: size.height,
+//			]
+//		)
 
 		try super.init(startTime: startTime, name: name, type: .mov)
 
