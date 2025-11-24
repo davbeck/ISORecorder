@@ -38,8 +38,8 @@ struct NDIFrameSource: FrameSource {
 				switch frame {
 				case let .video(frame):
 					return Frame.video(frame)
-				case let .audio(frame):
-					return Frame.audio(frame)
+//				case let .audio(frame):
+//					return Frame.audio(frame)
 				default:
 					return nil
 				}
@@ -63,7 +63,12 @@ extension NDIReceivedVideoFrame: VideoFrame {
 
 extension NDIReceivedAudioFrame: AudioFrame {
 	var sampleBuffer: CMSampleBuffer? {
-		try? self.sampleBuffer(in: nil)
+		do {
+			return try self.sampleBuffer(in: nil)
+		} catch {
+			log.error("Failed to create audio sample buffer from NDI frame: \(error)")
+			return nil
+		}
 	}
 }
 
