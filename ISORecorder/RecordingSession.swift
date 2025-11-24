@@ -289,23 +289,12 @@ final class VideoWriterSession: WriterSession {
 	) throws {
 		self.size = size
 
-		let bitrate = if size.width * size.height > 1920 * 1080 {
-			15 * 1000 * 1000
-		} else {
-			8 * 1000 * 1000
-		}
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
 			outputSettings: [
-				AVVideoCodecKey: AVVideoCodecType.hevc,
+				AVVideoCodecKey: AVVideoCodecType.proRes422, // proRes4444 for alpha
 				AVVideoWidthKey: size.width,
 				AVVideoHeightKey: size.height,
-
-				AVVideoCompressionPropertiesKey: [
-					kVTCompressionPropertyKey_AverageBitRate: bitrate,
-					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
-//					kVTCompressionPropertyKey_TargetQualityForAlpha: 0.5, // also set AVVideoCodecKey to hevcWithAlpha and fileType to mov
-				],
 			]
 		)
 
