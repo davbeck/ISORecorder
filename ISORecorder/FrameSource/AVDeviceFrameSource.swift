@@ -1,76 +1,4 @@
 import AVFoundation
-import CoreMedia
-import NDI
-
-enum Frame: Sendable {
-	case audio(AudioFrame)
-	case video(VideoFrame)
-}
-
-protocol VideoFrame: Sendable {
-	var presentationTime: CMTime { get }
-	var resolution: CGSize { get }
-	var sampleBuffer: CMSampleBuffer? { get }
-}
-
-protocol AudioFrame: Sendable {
-	var sampleBuffer: CMSampleBuffer? { get }
-}
-
-protocol FrameSource: Sendable, Identifiable {
-	func frames() -> any AsyncSequence<Frame, Never>
-
-	var name: String { get }
-}
-
-extension FrameSource {
-	var sourceID: AnyHashable {
-		AnyHashable(id)
-	}
-}
-
-struct NDIFrameSource: FrameSource {
-	var player: NDIPlayer
-
-	func frames() -> any AsyncSequence<Frame, Never> {
-		player.frames()
-			.compactMap { frame in
-				switch frame {
-				case let .video(frame):
-					return Frame.video(frame)
-//				case let .audio(frame):
-//					return Frame.audio(frame)
-				default:
-					return nil
-				}
-			}
-	}
-
-	var name: String {
-		player.sourceName
-	}
-
-	var id: String {
-		player.sourceName
-	}
-}
-
-extension NDIReceivedVideoFrame: VideoFrame {
-	var presentationTime: CMTime {
-		presentationTime()
-	}
-}
-
-extension NDIReceivedAudioFrame: AudioFrame {
-	var sampleBuffer: CMSampleBuffer? {
-		do {
-			return try self.sampleBuffer(in: nil)
-		} catch {
-			log.error("Failed to create audio sample buffer from NDI frame: \(error)")
-			return nil
-		}
-	}
-}
 
 actor AVDeviceFrameSource: FrameSource {
 	var device: AVCaptureDevice
@@ -79,6 +7,10 @@ actor AVDeviceFrameSource: FrameSource {
 
 	nonisolated let id: String
 
+	nonisolated let hasAudio: Bool
+
+	nonisolated let hasVideo: Bool
+
 	let captureSession = AVCaptureSession()
 	let captureAudioOutput = AVCaptureAudioDataOutput()
 	let captureVideoOutput = AVCaptureVideoDataOutput()
@@ -86,10 +18,14 @@ actor AVDeviceFrameSource: FrameSource {
 
 	init?(deviceID: String) {
 		guard let device = AVCaptureDevice(uniqueID: deviceID) else { return nil }
+		
 		self.device = device
 
 		self.name = device.localizedName
 		self.id = device.uniqueID
+
+		self.hasAudio = device.hasMediaType(.audio)
+		self.hasVideo = device.hasMediaType(.video)
 
 		do {
 			let captureDeviceInput = try AVCaptureDeviceInput(device: device)

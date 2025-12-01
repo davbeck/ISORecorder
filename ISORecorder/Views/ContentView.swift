@@ -12,12 +12,13 @@ struct ContentView: View {
 		VStack(alignment: .leading, spacing: 0) {
 			ScrollView {
 				VStack(spacing: 20) {
-//					ForEach(manager.sources, id: \.sourceID) { source in
+					ForEach(manager.sources, id: \.sourceID) { source in
+						Text(source.name)
 //						SourceView(
 //							source: source,
 //							recorder: manager.recorders[source.sourceID]
 //						)
-//					}
+					}
 				}
 				.padding()
 			}

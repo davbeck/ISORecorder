@@ -14,7 +14,7 @@ protocol RecordingManagerProtocol: Sendable {
 	var isActive: Bool { get nonmutating set }
 
 	var recorders: [AnyHashable: StreamSession] { get }
-//	var sources: [any FrameSource] { get }
+	var sources: [any FrameSource] { get }
 }
 
 @MainActor
@@ -122,6 +122,20 @@ final class RecordingManager: RecordingManagerProtocol {
 		proPresenterClient?.activePlaylist?.presentation?.item?.name ?? ""
 	}
 
+	var sources: [any FrameSource] {
+		var frameSources: [any FrameSource] = []
+		frameSources.append(contentsOf:
+			configuration.ndiSourceNames
+				.map { NDIFrameSource(player: NDIPlayer.player(for: $0)) }
+		)
+		frameSources.append(contentsOf:
+			configuration.videoDeviceIDs.union(configuration.audioDeviceIDs)
+				.compactMap { AVDeviceFrameSource(deviceID: $0) }
+		)
+
+		return frameSources
+	}
+
 	func startCapture() {
 		let frameSources: [any FrameSource] = withObservationTracking {
 			var frameSources: [any FrameSource] = []
@@ -223,7 +237,7 @@ enum RecordingManagerDependencyKey: DependencyKey {
 
 	static var previewValue: any RecordingManagerProtocol {
 		RecordingManagerMock(sources: [
-//			PreviewFrameSource(name: "NDI Camera"),
+			//			PreviewFrameSource(name: "NDI Camera"),
 //			PreviewFrameSource(name: "Webcam", hasAudio: false),
 //			PreviewFrameSource(name: "Mic", hasVideo: false),
 		])
