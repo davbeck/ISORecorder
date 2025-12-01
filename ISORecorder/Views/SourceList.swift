@@ -59,6 +59,7 @@ struct SourceList: View {
 			}
 		}
 		.listStyle(.bordered)
+		.padding()
 	}
 }
 

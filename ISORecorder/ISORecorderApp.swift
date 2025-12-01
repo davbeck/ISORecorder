@@ -37,6 +37,14 @@ struct ISORecorderApp: App {
 	}
 
 	var body: some Scene {
+		Window("ISO Recorder", id: "main") {
+			ContentView()
+				.windowFullScreenBehavior(.enabled)
+		}
+		.defaultWindowPlacement { content, context in
+			WindowPlacement(.center, size: CGSize(width: 1024, height: 600))
+		}
+
 		MenuBarExtra {
 			Section {
 				Button("Open ISO Recorder") {
@@ -70,8 +78,8 @@ struct ISORecorderApp: App {
 			MenuBarIcon(isActive: manager.isActive)
 		}
 
-		Window("ISO Recorder", id: "main") {
-			ContentView()
+		Settings {
+			SettingsView()
 		}
 	}
 }

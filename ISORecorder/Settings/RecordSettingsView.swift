@@ -1,0 +1,40 @@
+import Sharing
+import SwiftUI
+
+struct RecordSettingsView: View {
+	@Shared(.configuration) private var configuration
+
+	@State private var isFileImporterPresented: Bool = false
+
+	var body: some View {
+		Form {
+			HStack {
+				Text("Record to")
+
+				Spacer()
+
+				Text(configuration.recordingDirectory.path(percentEncoded: false))
+					.foregroundStyle(.secondary)
+
+				Button("Choose Folder") {
+					isFileImporterPresented = true
+				}
+			}
+		}
+		.padding()
+		.fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.folder]) { result in
+			switch result {
+			case let .success(url):
+				$configuration.withLock {
+					$0.recordingDirectory = url
+				}
+			case let .failure(error):
+				print(error)
+			}
+		}
+	}
+}
+
+#Preview {
+	RecordSettingsView()
+}

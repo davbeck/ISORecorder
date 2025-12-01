@@ -25,8 +25,6 @@ struct ContentView: View {
 	var body: some View {
 		VStack {
 			SourceList()
-
-			ConfigurationAutomationSourceView(source: Binding($configuration).proPresenter)
 			
 			HStack {
 				Text("Record to")

@@ -1,0 +1,31 @@
+import SwiftUI
+
+struct SettingsView: View {
+	var body: some View {
+		TabView {
+			RecordSettingsView()
+				.tabItem {
+					Label("Record", systemSymbol: .recordingtape)
+				}
+
+			SourceList()
+				.tabItem {
+					Label("Sources", systemSymbol: .videoBadgeCheckmark)
+				}
+
+			AutomationSourceSettingsView()
+				.tabItem {
+					Label("ProPresenter", systemSymbol: .rectangleInsetFilledAndPersonFilled)
+				}
+
+			// Streaming Encoder (maybe part of automation tab?)
+
+			// Boxcast
+		}
+		.frame(width: 450, height: 250)
+	}
+}
+
+#Preview {
+	SettingsView()
+}

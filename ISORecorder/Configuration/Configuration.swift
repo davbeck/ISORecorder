@@ -44,10 +44,22 @@ public struct Configuration: Codable, Equatable, Sendable {
 	public struct ProPresenter: Codable, Hashable, Sendable {
 		public var host: String
 		public var port: Int
+		public var enabled: Bool
+		public var chopOnItem: Bool
+		public var startAndStopOnCapture: Bool
 
-		public init(host: String = ProPresenterClient.defaultHost, port: Int = ProPresenterClient.defaultPort) {
+		public init(
+			host: String = ProPresenterClient.defaultHost,
+			port: Int = ProPresenterClient.defaultPort,
+			enabled: Bool = true,
+			chopOnItem: Bool = true,
+			startAndStopOnCapture: Bool = true
+		) {
 			self.host = host
 			self.port = port
+			self.enabled = enabled
+			self.chopOnItem = chopOnItem
+			self.startAndStopOnCapture = startAndStopOnCapture
 		}
 
 		public var url: URL? {
@@ -57,6 +69,16 @@ public struct Configuration: Codable, Equatable, Sendable {
 			components.port = self.port
 
 			return components.url
+		}
+
+		public init(from decoder: any Decoder) throws {
+			let container = try decoder.container(keyedBy: CodingKeys.self)
+
+			self.host = try container.decode(String.self, forKey: .host)
+			self.port = try container.decode(Int.self, forKey: .port)
+			self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+			self.chopOnItem = try container.decodeIfPresent(Bool.self, forKey: .chopOnItem) ?? true
+			self.startAndStopOnCapture = try container.decodeIfPresent(Bool.self, forKey: .startAndStopOnCapture) ?? true
 		}
 	}
 }
