@@ -245,7 +245,7 @@ final class AudioWriterSession: WriterSession {
 
 			AVSampleRateKey: 48000,
 			AVNumberOfChannelsKey: 1,
-			AVEncoderBitRateKey: 128 * 1024,
+			AVEncoderBitRateKey: 128_000,
 		])
 
 		try super.init(startTime: startTime, name: name, type: .m4a)
