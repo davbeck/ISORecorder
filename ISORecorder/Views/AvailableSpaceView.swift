@@ -1,7 +1,10 @@
+import Dependencies
 import Foundation
 import SwiftUI
 
 struct AvailableSpaceView: View {
+	@Dependency(\.continuousClock) private var clock
+
 	var recordingDirectory: URL
 
 	@State private var systemSize: Int?
@@ -37,7 +40,9 @@ struct AvailableSpaceView: View {
 		.background(hasLimitedSpace ? Color.red : Color.clear, in: .capsule)
 		.bold()
 		.task(id: recordingDirectory) {
-			await getAvailableSpace()
+			for await _ in clock.timer(interval: .seconds(60)) {
+				await getAvailableSpace()
+			}
 		}
 	}
 
