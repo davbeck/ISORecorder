@@ -1,72 +1,67 @@
+import Dependencies
 import NDI
 import Sharing
 import SwiftUI
 
-extension Set {
-	subscript(contains element: Element) -> Bool {
-		get {
-			self.contains(element)
-		}
-		set {
-			if newValue {
-				self.insert(element)
-			} else {
-				self.remove(element)
-			}
-		}
-	}
-}
-
 struct ContentView: View {
+	@Dependency(\.recordingManager) private var manager
+
 	@Shared(.configuration) private var configuration
 
-	@State private var isFileImporterPresented: Bool = false
-
 	var body: some View {
-		VStack {
-			SourceList()
-			
+		VStack(alignment: .leading, spacing: 0) {
+			ScrollView {
+				VStack(spacing: 20) {
+//					ForEach(manager.sources, id: \.sourceID) { source in
+//						SourceView(
+//							source: source,
+//							recorder: manager.recorders[source.sourceID]
+//						)
+//					}
+				}
+				.padding()
+			}
+
+			Divider()
+
 			HStack {
-				Text("Record to")
-				
-				Spacer()
-				
+				AvailableSpaceView(recordingDirectory: configuration.recordingDirectory)
+
+				Spacer(minLength: 16)
+
 				Text(configuration.recordingDirectory.path(percentEncoded: false))
 					.foregroundStyle(.secondary)
-				
-				Button("Choose Folder") {
-					isFileImporterPresented = true
+					.truncationMode(.middle)
+					.foregroundStyle(.secondary)
+
+				Button {
+					NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: configuration.recordingDirectory.path)
+				} label: {
+					Image(systemSymbol: .arrowRightCircleFill)
+				}
+				.buttonStyle(.link)
+			}
+			.lineLimit(1)
+			.font(.footnote)
+			.padding(.horizontal)
+			.padding(.vertical, 5)
+			.frame(minHeight: 26)
+		}
+		.toolbar {
+			ToolbarItem(placement: .automatic) {
+				Button {
+					manager.isActive.toggle()
+				} label: {
+					if manager.isActive {
+						Label("Stop", systemSymbol: .recordCircle)
+							.foregroundStyle(Color.red)
+					} else {
+						Label("Start", systemSymbol: .recordCircle)
+					}
 				}
 			}
 		}
-		.padding()
-		.fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.folder]) { result in
-			switch result {
-			case let .success(url):
-				$configuration.withLock {
-					$0.recordingDirectory = url
-				}
-			case let .failure(error):
-				print(error)
-			}
-		}
 	}
-}
-
-private struct BoolComparator: SortComparator {
-	typealias Compared = Bool
-
-	func compare(_ lhs: Bool, _ rhs: Bool) -> ComparisonResult {
-		switch (lhs, rhs) {
-		case (true, false):
-			order == .forward ? .orderedDescending : .orderedAscending
-		case (false, true):
-			order == .forward ? .orderedAscending : .orderedDescending
-		default: .orderedSame
-		}
-	}
-
-	var order: SortOrder = .forward
 }
 
 #Preview {
