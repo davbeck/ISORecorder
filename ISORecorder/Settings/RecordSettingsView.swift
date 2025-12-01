@@ -1,3 +1,4 @@
+import os
 import Sharing
 import SwiftUI
 
@@ -29,7 +30,7 @@ struct RecordSettingsView: View {
 					$0.recordingDirectory = url
 				}
 			case let .failure(error):
-				print(error)
+				log.error("failed to import file", error)
 			}
 		}
 	}

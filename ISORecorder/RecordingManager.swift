@@ -207,7 +207,7 @@ final class RecordingManager: RecordingManagerProtocol {
 				do {
 					try await recorder.update(activeItem: "\(activeItem) \(recorder.frameSource.name)")
 				} catch {
-					print("failed to update active item \(error)")
+					log.error("failed to update active item", error)
 				}
 			}
 		}

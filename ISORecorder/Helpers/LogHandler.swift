@@ -27,6 +27,7 @@ struct LogHandler {
 	enum Level: String {
 		case debug
 		case info
+		case warning
 		case error
 	}
 
@@ -36,6 +37,8 @@ struct LogHandler {
 			logger.debug("\(message, privacy: .public)")
 		case .info:
 			logger.info("\(message, privacy: .public)")
+		case .warning:
+			logger.warning("\(message, privacy: .public)")
 		case .error:
 			logger.error("\(message, privacy: .public)")
 		}
@@ -48,6 +51,8 @@ struct LogHandler {
 			crumb.level = SentryLevel.debug
 		case .info:
 			crumb.level = SentryLevel.info
+		case .warning:
+			crumb.level = SentryLevel.warning
 		case .error:
 			crumb.level = SentryLevel.error
 		}
@@ -77,9 +82,13 @@ struct LogHandler {
 			self.log(message, level: .debug)
 		#endif
 	}
-
+	
 	func info(_ message: String) {
 		self.log(message, level: .info)
+	}
+	
+	func warning(_ message: String) {
+		self.log(message, level: .warning)
 	}
 
 	func error(_ message: String) {

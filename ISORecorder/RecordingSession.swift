@@ -261,7 +261,7 @@ final class AudioWriterSession: WriterSession {
 		try assetWriter.checkWritable()
 
 		guard audioInput.isReadyForMoreMediaData else {
-			print("audioInput not ready")
+			log.warning("audioInput not ready")
 			return
 		}
 
@@ -353,7 +353,7 @@ final class VideoWriterSession: WriterSession {
 		try assetWriter.checkWritable()
 
 		guard videoInput.isReadyForMoreMediaData else {
-			print("videoInput not ready")
+			log.warning("videoInput not ready")
 			return
 		}
 
