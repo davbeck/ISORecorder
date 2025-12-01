@@ -1,5 +1,6 @@
 import AVFoundation
 import Cocoa
+import Dependencies
 import IssueReporting
 import NDI
 import OSLog
@@ -7,8 +8,18 @@ import ProPresenter
 import Sharing
 
 @MainActor
+protocol RecordingManagerProtocol: Sendable {
+	func start() async
+
+	var isActive: Bool { get nonmutating set }
+
+	var recorders: [AnyHashable: StreamSession] { get }
+//	var sources: [any FrameSource] { get }
+}
+
+@MainActor
 @Observable
-final class RecordingManager {
+final class RecordingManager: RecordingManagerProtocol {
 	@ObservationIgnored
 	@Shared(.configuration) private var configuration
 
@@ -51,7 +62,7 @@ final class RecordingManager {
 		}
 	}
 
-	init() {}
+	nonisolated init() {}
 
 	deinit {
 		proPresenterClientTask?.cancel()
@@ -185,6 +196,51 @@ final class RecordingManager {
 					print("failed to update active item \(error)")
 				}
 			}
+		}
+	}
+}
+
+@MainActor
+@Observable
+final class RecordingManagerMock: RecordingManagerProtocol {
+	func start() async {}
+
+	var isActive: Bool = false
+
+	private(set) var recorders: [AnyHashable: StreamSession] = [:]
+
+	let sources: [any FrameSource]
+
+	nonisolated init(sources: [any FrameSource] = []) {
+		self.sources = sources
+	}
+}
+
+enum RecordingManagerDependencyKey: DependencyKey {
+	static var liveValue: RecordingManagerProtocol {
+		RecordingManager()
+	}
+
+	static var previewValue: any RecordingManagerProtocol {
+		RecordingManagerMock(sources: [
+//			PreviewFrameSource(name: "NDI Camera"),
+//			PreviewFrameSource(name: "Webcam", hasAudio: false),
+//			PreviewFrameSource(name: "Mic", hasVideo: false),
+		])
+	}
+
+	static var testValue: any RecordingManagerProtocol {
+		RecordingManagerMock()
+	}
+}
+
+extension DependencyValues {
+	var recordingManager: RecordingManagerProtocol {
+		get {
+			self[RecordingManagerDependencyKey.self]
+		}
+		set {
+			self[RecordingManagerDependencyKey.self] = newValue
 		}
 	}
 }

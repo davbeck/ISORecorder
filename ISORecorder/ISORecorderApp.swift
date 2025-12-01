@@ -11,10 +11,9 @@ import SwiftUI
 struct ISORecorderApp: App {
 	@Environment(\.openWindow) private var openWindow
 	@Dependency(\.context) private var context
+	@Dependency(\.recordingManager) private var manager
 
 	@Shared(.configuration) private var configuration
-
-	let manager = RecordingManager()
 
 	init() {
 		if context == .live {
