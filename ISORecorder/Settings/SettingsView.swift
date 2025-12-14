@@ -15,7 +15,7 @@ struct SettingsView: View {
 
 			AutomationSourceSettingsView()
 				.tabItem {
-					Label("ProPresenter", systemSymbol: .rectangleInsetFilledAndPersonFilled)
+					Label("ProPresenter", systemSymbol: .insetFilledRectangleAndPersonFilled)
 				}
 
 			// Streaming Encoder (maybe part of automation tab?)
