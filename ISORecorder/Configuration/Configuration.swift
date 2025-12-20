@@ -63,6 +63,8 @@ public struct Configuration: Codable, Equatable, Sendable {
 		}
 
 		public var url: URL? {
+			guard enabled else { return nil }
+			
 			var components = URLComponents()
 			components.scheme = "http"
 			components.host = self.host

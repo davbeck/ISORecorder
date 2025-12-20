@@ -100,7 +100,7 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	func trackIsActive() {
 		self.isProPresenterActive = withObservationTracking {
-			if let status = proPresenterClient?.captureStatus?.status {
+			if self.configuration.proPresenter.startAndStopOnCapture, let status = proPresenterClient?.captureStatus?.status {
 				// unless status is loaded, don't change anything
 				status != .inactive
 			} else {
@@ -119,7 +119,10 @@ final class RecordingManager: RecordingManagerProtocol {
 	var recorders: [AnyHashable: StreamSession] = [:]
 
 	var currentItemName: String {
-		proPresenterClient?.activePlaylist?.presentation?.item?.name ?? ""
+		return
+			proPresenterClient?.presentationCurrent?.presentation?.id.name ??
+			proPresenterClient?.activePlaylist?.presentation?.item?.name ??
+			""
 	}
 
 	var sources: [any FrameSource] {
