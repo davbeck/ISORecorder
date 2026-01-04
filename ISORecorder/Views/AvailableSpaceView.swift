@@ -40,6 +40,8 @@ struct AvailableSpaceView: View {
 		.background(hasLimitedSpace ? Color.red : Color.clear, in: .capsule)
 		.bold()
 		.task(id: recordingDirectory) {
+			await getAvailableSpace()
+			
 			for await _ in clock.timer(interval: .seconds(60)) {
 				await getAvailableSpace()
 			}
@@ -52,7 +54,9 @@ struct AvailableSpaceView: View {
 
 			self.systemSize = try await resourceValues.volumeTotalCapacity
 			self.availableSpace = try await resourceValues.volumeAvailableCapacityForImportantUsage
-		} catch {}
+		} catch {
+			log.error("Failed to get available disk space", error)
+		}
 	}
 }
 
