@@ -3,6 +3,18 @@ import NDI
 import Sharing
 import SwiftUI
 
+struct InterfaceButtonStyle: ButtonStyle {
+	func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+		configuration.label
+			.padding()
+			.contentShape(Rectangle())
+	}
+}
+
+extension ButtonStyle where Self == InterfaceButtonStyle {
+	static var interface: Self { .init() }
+}
+
 struct ContentView: View {
 	@Dependency(\.recordingManager) private var manager
 
@@ -10,6 +22,25 @@ struct ContentView: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
+			HStack(spacing: 0) {
+				Button {
+					manager.isActive.toggle()
+				} label: {
+					Label(manager.isActive ? "Stop" : "Start", systemSymbol: .recordCircle)
+						.foregroundStyle(manager.isActive ? Color.red : Color.primary)
+						.padding(.horizontal)
+				}
+				.labelStyle(.iconOnly)
+				.buttonStyle(.interface)
+				.font(.largeTitle)
+				.imageScale(.large)
+				
+				Divider()
+			}
+			.fixedSize(horizontal: false, vertical: true)
+
+			Divider()
+
 			ScrollView {
 				VStack(spacing: 20) {
 					ForEach(manager.sources, id: \.sourceID) { source in
@@ -47,20 +78,6 @@ struct ContentView: View {
 			.padding(.horizontal)
 			.padding(.vertical, 5)
 			.frame(minHeight: 26)
-		}
-		.toolbar {
-			ToolbarItem(placement: .automatic) {
-				Button {
-					manager.isActive.toggle()
-				} label: {
-					if manager.isActive {
-						Label("Stop", systemSymbol: .recordCircle)
-							.foregroundStyle(Color.red)
-					} else {
-						Label("Start", systemSymbol: .recordCircle)
-					}
-				}
-			}
 		}
 	}
 }
