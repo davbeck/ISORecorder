@@ -34,8 +34,30 @@ struct ContentView: View {
 				.buttonStyle(.interface)
 				.font(.largeTitle)
 				.imageScale(.large)
-				
+
 				Divider()
+				
+				Spacer()
+
+				VStack(alignment: .trailing) {
+					HStack {
+						Text(configuration.recordingDirectory.path(percentEncoded: false))
+							.foregroundStyle(.secondary)
+							.truncationMode(.middle)
+							.foregroundStyle(.secondary)
+
+						Button {
+							NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: configuration.recordingDirectory.path)
+						} label: {
+							Image(systemSymbol: .arrowRightCircleFill)
+						}
+						.buttonStyle(.link)
+					}
+
+					AvailableSpaceView(recordingDirectory: configuration.recordingDirectory)
+				}
+				.lineLimit(1)
+				.padding()
 			}
 			.fixedSize(horizontal: false, vertical: true)
 
@@ -53,31 +75,6 @@ struct ContentView: View {
 				}
 				.padding()
 			}
-
-			Divider()
-
-			HStack {
-				AvailableSpaceView(recordingDirectory: configuration.recordingDirectory)
-
-				Spacer(minLength: 16)
-
-				Text(configuration.recordingDirectory.path(percentEncoded: false))
-					.foregroundStyle(.secondary)
-					.truncationMode(.middle)
-					.foregroundStyle(.secondary)
-
-				Button {
-					NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: configuration.recordingDirectory.path)
-				} label: {
-					Image(systemSymbol: .arrowRightCircleFill)
-				}
-				.buttonStyle(.link)
-			}
-			.lineLimit(1)
-			.font(.footnote)
-			.padding(.horizontal)
-			.padding(.vertical, 5)
-			.frame(minHeight: 26)
 		}
 	}
 }

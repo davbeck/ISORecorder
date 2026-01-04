@@ -38,6 +38,7 @@ struct ISORecorderApp: App {
 	var body: some Scene {
 		Window("ISO Recorder", id: "main") {
 			ContentView()
+				.preferredColorScheme(.dark)
 				.windowFullScreenBehavior(.enabled)
 		}
 		.defaultWindowPlacement { content, context in
