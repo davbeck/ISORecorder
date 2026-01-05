@@ -20,6 +20,11 @@ public struct SettingsView: View {
 				.tabItem {
 					Label("ProPresenter", systemSymbol: .insetFilledRectangleAndPersonFilled)
 				}
+			
+			FeaturesSettingsView()
+				.tabItem {
+					Label("Feature Flags", systemSymbol: .flagAndFlagFilledCrossed)
+				}
 
 			// Streaming Encoder (maybe part of automation tab?)
 

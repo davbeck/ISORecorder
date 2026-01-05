@@ -287,6 +287,8 @@ final class VideoWriterSession: WriterSession {
 		name: String,
 		size: CGSize
 	) throws {
+		@Shared(.useShortKeyframeInterval) var useShortKeyframeInterval: Bool
+
 		self.size = size
 
 		// h.264
@@ -295,6 +297,15 @@ final class VideoWriterSession: WriterSession {
 		} else {
 			15 * 1000 * 1000
 		}
+
+		var videoCompressionProperties: [CFString: Any] = [
+			kVTCompressionPropertyKey_AverageBitRate: bitrate,
+			kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_5_2,
+		]
+		if useShortKeyframeInterval {
+			videoCompressionProperties[kVTCompressionPropertyKey_MaxKeyFrameInterval] = 1
+		}
+
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
 			outputSettings: [
@@ -302,10 +313,7 @@ final class VideoWriterSession: WriterSession {
 				AVVideoWidthKey: size.width,
 				AVVideoHeightKey: size.height,
 
-				AVVideoCompressionPropertiesKey: [
-					kVTCompressionPropertyKey_AverageBitRate: bitrate,
-					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_5_2,
-				],
+				AVVideoCompressionPropertiesKey: videoCompressionProperties,
 			]
 		)
 
