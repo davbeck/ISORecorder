@@ -5,46 +5,57 @@ import SwiftUI
 
 private let previewWidth: CGFloat = 300
 
+struct SourcesView: View {
+	var sources: [(source: any FrameSource, recorder: StreamSession?)]
+
+	var body: some View {
+		ScrollView {
+			LazyVGrid(
+				columns: [
+					GridItem(.adaptive(minimum: 350, maximum: 600), spacing: 20),
+				],
+				spacing: 20
+			) {
+				ForEach(sources, id: \.source.sourceID) { source in
+					SourceView(
+						source: source.source,
+						recorder: source.recorder
+					)
+				}
+			}
+		}
+	}
+}
+
 struct SourceView: View {
 	var source: any FrameSource
 	var recorder: StreamSession?
 
 	var body: some View {
 		VStack(alignment: .leading) {
-			Text(source.name)
-				.font(.headline)
+			VStack(alignment: .leading) {
+				Text(source.name)
+					.font(.headline)
+
+				Text("00:00:36")
+					.font(.largeTitle)
+			}
+			.padding(.horizontal)
+			.padding(.top)
 
 			if source.hasVideo {
-				HStack(alignment: .top) {
-					Rectangle()
-						.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
-						.frame(width: previewWidth)
-
-//					if let info = recorder?.info.videoInfo {
-//						RecorderInfoView(info: info)
-//					} else {
-						Spacer()
-//					}
-				}
+				Rectangle()
+					.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
 			}
 
 			if source.hasAudio {
-				HStack(alignment: .top) {
-					VStack(spacing: 2) {
-						Rectangle()
-							.fill(.green)
-							.frame(height: 10)
-						Rectangle()
-							.fill(.green)
-							.frame(height: 10)
-					}
-					.frame(width: previewWidth)
-
-//					if let info = recorder?.info.audioInfo {
-//						RecorderInfoView(info: info)
-//					} else {
-						Spacer()
-//					}
+				VStack(spacing: 2) {
+					Rectangle()
+						.fill(.green)
+						.frame(height: 10)
+					Rectangle()
+						.fill(.green)
+						.frame(height: 10)
 				}
 			}
 		}
@@ -52,9 +63,9 @@ struct SourceView: View {
 	}
 }
 
-//struct RecorderInfoView: View {
+// struct RecorderInfoView: View {
 //	var info: StreamSessionWriterInfo
-//	
+//
 //	var body: some View {
 //		VStack(alignment: .leading, spacing: 2) {
 //			HStack(spacing: 4) {
@@ -68,17 +79,30 @@ struct SourceView: View {
 //			}
 //		}
 //	}
-//}
+// }
 
 #Preview {
-	SourceView(
-		source: PreviewFrameSource(
-			name: "NDI Camera"
+	SourcesView(sources: [
+		(
+			source: PreviewFrameSource(
+				name: "MEVO-KH4KR"
+			),
+			recorder: nil
 		),
-		recorder: nil
-	)
-	.padding()
-	.frame(width: 1024)
+		(
+			source: PreviewFrameSource(
+				name: "Blackmagic Streaming Encoder 4K"
+			),
+			recorder: nil
+		),
+		(
+			source: PreviewFrameSource(
+				name: "Blackmagic Streaming Encoder 4K"
+			),
+			recorder: nil
+		)
+	])
+	.frame(width: 1024, height: 425)
 }
 
 #Preview("Video only") {

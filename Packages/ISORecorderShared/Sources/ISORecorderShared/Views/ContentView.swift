@@ -36,18 +36,9 @@ public struct ContentView: View {
 
 			Divider()
 
-			ScrollView {
-				VStack(spacing: 20) {
-					ForEach(manager.sources, id: \.sourceID) { source in
-						Text(source.name)
-//						SourceView(
-//							source: source,
-//							recorder: manager.recorders[source.sourceID]
-//						)
-					}
-				}
-				.padding()
-			}
+			SourcesView(sources: manager.sources.map {
+				($0, manager.recorders[$0.sourceID])
+			})
 		}
 	}
 

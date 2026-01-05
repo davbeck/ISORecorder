@@ -107,7 +107,7 @@ final class RecordingManager: RecordingManagerProtocol {
 				.map { NDIFrameSource(player: NDIPlayer.player(for: $0)) }
 		)
 		frameSources.append(contentsOf:
-			configuration.videoDeviceIDs.union(configuration.audioDeviceIDs)
+			(configuration.videoDeviceIDs + configuration.audioDeviceIDs)
 				.compactMap { AVDeviceFrameSource(deviceID: $0) }
 		)
 
@@ -122,7 +122,7 @@ final class RecordingManager: RecordingManagerProtocol {
 					.map { NDIFrameSource(player: NDIPlayer.player(for: $0)) }
 			)
 			frameSources.append(contentsOf:
-				configuration.videoDeviceIDs.union(configuration.audioDeviceIDs)
+				(configuration.videoDeviceIDs + configuration.audioDeviceIDs)
 					.compactMap { AVDeviceFrameSource(deviceID: $0) }
 			)
 
@@ -220,7 +220,7 @@ final class RecordingManagerMock: RecordingManagerProtocol {
 	nonisolated init(sources: [any FrameSource] = []) {
 		self.sources = sources
 	}
-	
+
 	func chop() {}
 }
 

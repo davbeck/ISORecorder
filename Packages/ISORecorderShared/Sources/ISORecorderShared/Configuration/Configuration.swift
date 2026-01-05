@@ -9,18 +9,18 @@ public extension SharedKey where Self == FileStorageKey<Configuration>.Default {
 }
 
 public struct Configuration: Codable, Equatable, Sendable {
-	public var ndiSourceNames: Set<String> = []
-	public var videoDeviceIDs: Set<String> = []
-	public var audioDeviceIDs: Set<String> = []
+	public var ndiSourceNames: [String] = []
+	public var videoDeviceIDs: [String] = []
+	public var audioDeviceIDs: [String] = []
 	public var proPresenter: ProPresenter = .init()
 
 	public static let defaultRecordingDirectoryURL = URL.moviesDirectory.appending(component: "Recordings")
 	public var recordingDirectory: URL
 
 	public init(
-		ndiSourceNames: Set<String> = [],
-		videoDeviceIDs: Set<String> = [],
-		audioDeviceIDs: Set<String> = [],
+		ndiSourceNames: [String] = [],
+		videoDeviceIDs: [String] = [],
+		audioDeviceIDs: [String] = [],
 		proPresenter: ProPresenter = .init(),
 		recordingDirectory: URL = Configuration.defaultRecordingDirectoryURL
 	) {
@@ -34,9 +34,9 @@ public struct Configuration: Codable, Equatable, Sendable {
 	public init(from decoder: any Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 
-		ndiSourceNames = try container.decodeIfPresent(Set<String>.self, forKey: .ndiSourceNames) ?? []
-		videoDeviceIDs = try container.decodeIfPresent(Set<String>.self, forKey: .videoDeviceIDs) ?? []
-		audioDeviceIDs = try container.decodeIfPresent(Set<String>.self, forKey: .audioDeviceIDs) ?? []
+		ndiSourceNames = try container.decodeIfPresent([String].self, forKey: .ndiSourceNames) ?? []
+		videoDeviceIDs = try container.decodeIfPresent([String].self, forKey: .videoDeviceIDs) ?? []
+		audioDeviceIDs = try container.decodeIfPresent([String].self, forKey: .audioDeviceIDs) ?? []
 		proPresenter = try container.decodeIfPresent(ProPresenter.self, forKey: .proPresenter) ?? .init()
 		recordingDirectory = try container.decodeIfPresent(URL.self, forKey: .recordingDirectory) ?? Configuration.defaultRecordingDirectoryURL
 	}
