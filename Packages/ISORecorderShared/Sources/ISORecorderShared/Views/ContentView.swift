@@ -1,6 +1,7 @@
 import Dependencies
 import ISORecorderShared
 import NDI
+import ProPresenter
 import SFSafeSymbols
 import Sharing
 import SwiftUI
@@ -19,6 +20,7 @@ extension ButtonStyle where Self == InterfaceButtonStyle {
 
 public struct ContentView: View {
 	@Dependency(\.recordingManager) private var manager
+	@Dependency(\.proPresenter) private var proPresenter
 
 	@Shared(.configuration) private var configuration
 
@@ -94,13 +96,26 @@ public struct ContentView: View {
 	@ViewBuilder
 	fileprivate func segmentBar() -> some View {
 		HStack {
-			Text("Announcements")
+			VStack(alignment: .leading) {
+				Text(manager.currentItemName)
+
+				if let client = proPresenter.client {
+					LabeledContent(client.baseURL.formatted(.url.scheme(.never).host().port(.always))) {
+						ProPresenterStatusLabel(client: client)
+							.labelStyle(.iconOnly)
+					}
+					.font(.footnote)
+				}
+			}
 
 			Spacer()
 
-			Button {} label: {
+			Button {
+				manager.chop()
+			} label: {
 				Label("Chop", systemSymbol: .scissors)
 			}
+			.disabled(!manager.isActive)
 		}
 		.padding()
 	}

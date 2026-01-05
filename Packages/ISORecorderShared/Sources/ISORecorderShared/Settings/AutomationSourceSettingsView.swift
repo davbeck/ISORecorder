@@ -1,5 +1,6 @@
 import ProPresenter
 import Sharing
+import Dependencies
 import SwiftUI
 
 struct AutomationSourceSettingsView: View {
@@ -13,31 +14,19 @@ struct AutomationSourceSettingsView: View {
 struct ConfigurationAutomationSourceView: View {
 	@Binding var source: Configuration.ProPresenter
 
-	@State private var client: ProPresenterClient?
+	@Dependency(\.proPresenter) private var proPresenter
 
 	var body: some View {
 		Form {
 			Section("ProPresenter") {
-				proPresenter
+				proPresenterSection
 			}
 		}
 		.padding()
-		.task(id: source.url) {
-			guard let url = source.url else {
-				self.client = nil
-				return
-			}
-			guard self.client?.baseURL != url else { return }
-
-			let client = ProPresenterClient(baseURL: url)
-			self.client = client
-
-			await client.watchUpdates()
-		}
 	}
 
 	@ViewBuilder
-	private var proPresenter: some View {
+	private var proPresenterSection: some View {
 		Toggle(isOn: $source.enabled) {
 			Text("Enabled")
 		}
@@ -48,34 +37,9 @@ struct ConfigurationAutomationSourceView: View {
 			TextField("Port", value: $source.port, format: .number.grouping(.never), prompt: Text("50001"))
 				.frame(width: 100)
 
-			if let client {
+			if let client = proPresenter.client {
 				LabeledContent("Status") {
-					HStack {
-						Group {
-							switch client.watchStatus {
-							case .waiting:
-								Circle().fill(Color.orange)
-									.help("Waiting to connect")
-							case .watching:
-								Circle().fill(Color.green)
-									.help("Connected")
-							case let .failed(error):
-								Circle().fill(Color.red)
-									.help(error.localizedDescription)
-							}
-						}
-						.frame(width: 12, height: 12)
-
-						switch client.watchStatus {
-						case .waiting:
-							Text("Waiting to connect")
-						case .watching:
-							Text("Connected")
-						case let .failed(error):
-							Text(error.localizedDescription)
-						}
-					}
-					.foregroundStyle(.secondary)
+					ProPresenterStatusLabel(client: client)
 				}
 			}
 

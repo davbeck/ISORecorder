@@ -14,8 +14,12 @@ public protocol RecordingManagerProtocol: Sendable {
 
 	var isActive: Bool { get nonmutating set }
 
+	var currentItemName: String { get }
+
 	var recorders: [AnyHashable: StreamSession] { get }
 	var sources: [any FrameSource] { get }
+
+	func chop()
 }
 
 @MainActor
@@ -25,23 +29,7 @@ final class RecordingManager: RecordingManagerProtocol {
 	@Shared(.configuration) private var configuration
 
 	@ObservationIgnored
-	private var proPresenterClientTask: Task<Void, Never>? {
-		didSet {
-			oldValue?.cancel()
-		}
-	}
-
-	private var proPresenterClient: ProPresenterClient? {
-		didSet {
-			if let proPresenterClient {
-				proPresenterClientTask = Task {
-					await proPresenterClient.watchUpdates()
-				}
-			} else {
-				proPresenterClientTask = nil
-			}
-		}
-	}
+	@Dependency(\.proPresenter) private var proPresenter
 
 	private var isProPresenterActive: Bool? {
 		didSet {
@@ -63,17 +51,16 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 	}
 
-	nonisolated init() {}
-
-	deinit {
-		proPresenterClientTask?.cancel()
+	var proPresenterClient: ProPresenterClient? {
+		proPresenter.client
 	}
+
+	nonisolated init() {}
 
 	func start() async {
 		await authorize(.audio)
 		await authorize(.video)
 
-		self.trackProPresenterClients()
 		self.trackIsActive()
 		self.trackActiveItem()
 	}
@@ -83,19 +70,6 @@ final class RecordingManager: RecordingManagerProtocol {
 
 		if status == .notDetermined {
 			await AVCaptureDevice.requestAccess(for: type)
-		}
-	}
-
-	func trackProPresenterClients() {
-		self.proPresenterClient = withObservationTracking {
-			configuration.proPresenter.url.map { ProPresenterClient(baseURL: $0) }
-		} onChange: { [weak self] in
-			guard let self else { return }
-			RunLoop.main.schedule {
-				MainActor.assumeIsolated {
-					self.trackProPresenterClients()
-				}
-			}
 		}
 	}
 
@@ -216,6 +190,18 @@ final class RecordingManager: RecordingManagerProtocol {
 			}
 		}
 	}
+
+	func chop() {
+		for recorder in recorders.values {
+			Task {
+				do {
+					try await recorder.chop()
+				} catch {
+					log.error("failed to chop \(recorder.frameSource.name)", error)
+				}
+			}
+		}
+	}
 }
 
 @MainActor
@@ -225,6 +211,8 @@ final class RecordingManagerMock: RecordingManagerProtocol {
 
 	var isActive: Bool = false
 
+	var currentItemName: String = ""
+
 	private(set) var recorders: [AnyHashable: StreamSession] = [:]
 
 	let sources: [any FrameSource]
@@ -232,6 +220,8 @@ final class RecordingManagerMock: RecordingManagerProtocol {
 	nonisolated init(sources: [any FrameSource] = []) {
 		self.sources = sources
 	}
+	
+	func chop() {}
 }
 
 enum RecordingManagerDependencyKey: DependencyKey {
