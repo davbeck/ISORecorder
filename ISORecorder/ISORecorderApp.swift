@@ -10,29 +10,26 @@ import SwiftUI
 @main
 struct ISORecorderApp: App {
 	@Environment(\.openWindow) private var openWindow
-	@Dependency(\.context) private var context
 	@Dependency(\.recordingManager) private var manager
 
 	@Shared(.configuration) private var configuration
 
 	init() {
-		if context == .live {
-			SentrySDK.start { options in
-				options.dsn = "https://556891b6c6d541e1e449cb3db6c66b6b@o4504271598583808.ingest.us.sentry.io/4509109948186624"
+		SentrySDK.start { options in
+			options.dsn = "https://556891b6c6d541e1e449cb3db6c66b6b@o4504271598583808.ingest.us.sentry.io/4509109948186624"
 //					options.debug = true // Enabled debug when first installing is always helpful
-				options.sendDefaultPii = true
-			}
+			options.sendDefaultPii = true
+		}
 
-			Task { [manager] in
-				await manager.start()
-			}
+		Task { [manager] in
+			await manager.start()
+		}
 
 //			do {
 //				try SMAppService.mainApp.register()
 //			} catch {
 //				reportIssue("failed to register app service: \(error)")
 //			}
-		}
 	}
 
 	var body: some Scene {

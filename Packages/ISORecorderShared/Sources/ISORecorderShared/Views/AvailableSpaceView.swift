@@ -1,8 +1,9 @@
 import Dependencies
 import Foundation
+import SFSafeSymbols
 import SwiftUI
 
-struct AvailableSpaceView: View {
+public struct AvailableSpaceView: View {
 	@Dependency(\.continuousClock) private var clock
 
 	var recordingDirectory: URL
@@ -10,13 +11,17 @@ struct AvailableSpaceView: View {
 	@State private var systemSize: Int?
 	@State private var availableSpace: Int64?
 
+	public init(recordingDirectory: URL) {
+		self.recordingDirectory = recordingDirectory
+	}
+
 	var hasLimitedSpace: Bool {
 		guard let availableSpace else { return true }
 
 		return availableSpace < 100 * 1000 * 1000 * 1000
 	}
 
-	var body: some View {
+	public var body: some View {
 		HStack {
 			if hasLimitedSpace {
 				Image(systemSymbol: .exclamationmarkCircleFill)
@@ -41,7 +46,7 @@ struct AvailableSpaceView: View {
 		.bold()
 		.task(id: recordingDirectory) {
 			await getAvailableSpace()
-			
+
 			for await _ in clock.timer(interval: .seconds(60)) {
 				await getAvailableSpace()
 			}

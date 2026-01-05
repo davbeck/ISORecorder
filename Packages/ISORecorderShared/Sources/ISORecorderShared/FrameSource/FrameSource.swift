@@ -1,26 +1,26 @@
 import AVFoundation
 import CoreMedia
 
-enum Frame: Sendable {
+public enum Frame: Sendable {
 	case audio(AudioFrame)
 	case video(VideoFrame)
 }
 
-protocol VideoFrame: Sendable {
+public protocol VideoFrame: Sendable {
 	var presentationTime: CMTime { get }
 	var resolution: CGSize { get }
 	var sampleBuffer: CMSampleBuffer? { get }
 }
 
-protocol AudioFrame: Sendable {
+public protocol AudioFrame: Sendable {
 	var sampleBuffer: CMSampleBuffer? { get }
 }
 
-protocol FrameSource: Sendable, Identifiable {
+public protocol FrameSource: Sendable, Identifiable {
 	func frames() -> any AsyncSequence<Frame, Never>
 
 	var name: String { get }
-	
+
 	var hasAudio: Bool { get }
 	var hasVideo: Bool { get }
 }
@@ -30,7 +30,3 @@ extension FrameSource {
 		AnyHashable(id)
 	}
 }
-
-
-
-

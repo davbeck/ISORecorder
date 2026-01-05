@@ -1,6 +1,7 @@
 import os
 import Sharing
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct RecordSettingsView: View {
 	@Shared(.configuration) private var configuration

@@ -1,5 +1,6 @@
 import OSLog
 import Sentry
+import Foundation
 
 private let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "app")
 

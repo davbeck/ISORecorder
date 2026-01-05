@@ -36,13 +36,13 @@ struct NDIFrameSource: FrameSource {
 }
 
 extension NDIReceivedVideoFrame: VideoFrame {
-	var presentationTime: CMTime {
+	public var presentationTime: CMTime {
 		presentationTime()
 	}
 }
 
 extension NDIReceivedAudioFrame: AudioFrame {
-	var sampleBuffer: CMSampleBuffer? {
+	public var sampleBuffer: CMSampleBuffer? {
 		do {
 			return try self.sampleBuffer(in: nil)
 		} catch {

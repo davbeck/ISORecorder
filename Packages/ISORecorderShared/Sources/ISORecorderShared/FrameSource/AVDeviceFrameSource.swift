@@ -89,11 +89,11 @@ actor AVDeviceFrameSource: FrameSource {
 }
 
 extension CMSampleBuffer: VideoFrame, AudioFrame {
-	var presentationTime: CMTime {
+	public var presentationTime: CMTime {
 		self.presentationTimeStamp
 	}
 
-	var resolution: CGSize {
+	public var resolution: CGSize {
 		guard let imageBuffer else { return .zero }
 
 		let width = CVPixelBufferGetWidth(imageBuffer)
@@ -102,7 +102,7 @@ extension CMSampleBuffer: VideoFrame, AudioFrame {
 		return CGSize(width: width, height: height)
 	}
 
-	var sampleBuffer: CMSampleBuffer? {
+	public var sampleBuffer: CMSampleBuffer? {
 		self
 	}
 }

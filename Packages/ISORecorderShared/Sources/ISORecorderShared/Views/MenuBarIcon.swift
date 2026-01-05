@@ -1,4 +1,4 @@
-internal import SFSafeSymbols
+import SFSafeSymbols
 import SwiftUI
 
 public struct MenuBarIcon: View {

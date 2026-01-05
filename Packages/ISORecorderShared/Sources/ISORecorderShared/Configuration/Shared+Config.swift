@@ -1,5 +1,6 @@
 import Foundation
 import Sharing
+import UniformTypeIdentifiers
 
 extension SharedKey {
 	static func configStorage<Value: Codable>(name: String) -> Self where Self == FileStorageKey<Value> {
@@ -17,17 +18,4 @@ extension SharedKey {
 			encoder: encoder
 		)
 	}
-}
-
-extension URL {
-	static let configDirectory: URL = {
-		let url = URL
-			.homeDirectory
-			.appending(component: ".config")
-			.appending(component: "ISORecorder")
-
-		try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-
-		return url
-	}()
 }

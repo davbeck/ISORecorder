@@ -6,9 +6,10 @@ import NDI
 import OSLog
 import ProPresenter
 import Sharing
+internal import Combine
 
 @MainActor
-protocol RecordingManagerProtocol: Sendable {
+public protocol RecordingManagerProtocol: Sendable {
 	func start() async
 
 	var isActive: Bool { get nonmutating set }
@@ -251,7 +252,7 @@ enum RecordingManagerDependencyKey: DependencyKey {
 	}
 }
 
-extension DependencyValues {
+public extension DependencyValues {
 	var recordingManager: RecordingManagerProtocol {
 		get {
 			self[RecordingManagerDependencyKey.self]

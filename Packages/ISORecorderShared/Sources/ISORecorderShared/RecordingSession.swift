@@ -7,7 +7,7 @@ import NDI
 import Sharing
 import VideoToolbox
 
-actor StreamSession {
+public actor StreamSession {
 	let frameSource: any FrameSource
 
 	private var lastVideoTime: CMTime = .zero

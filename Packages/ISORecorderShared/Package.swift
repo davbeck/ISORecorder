@@ -1,0 +1,44 @@
+// swift-tools-version: 6.2
+// The swift-tools-version declares the minimum version of Swift required to build this package.
+
+import PackageDescription
+
+let package = Package(
+	name: "ISORecorderShared",
+	platforms: [.macOS(.v15)],
+	products: [
+		.library(
+			name: "ISORecorderShared",
+			targets: ["ISORecorderShared"]
+		),
+	],
+	dependencies: [
+		.package(url: "https://github.com/SFSafeSymbols/SFSafeSymbols.git", from: "7.0.0"),
+		.package(url: "https://github.com/pointfreeco/swift-sharing.git", from: "2.2.0"),
+
+		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "477b8a3416dd13f3d280c06e50040ee9d269778a"),
+		.package(path: "../../../swift-ndi"),
+	],
+	targets: [
+		.target(
+			name: "ISORecorderShared",
+			dependencies: [
+				.product(name: "SFSafeSymbols", package: "sfsafesymbols"),
+				.product(name: "Sharing", package: "swift-sharing"),
+
+				.product(name: "ProPresenter", package: "swift-propresenter"),
+				.product(name: "NDI", package: "swift-ndi"),
+			],
+			swiftSettings: [
+				.enableUpcomingFeature("MemberImportVisibility"),
+				.enableUpcomingFeature("InferIsolatedConformances"),
+				.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+				.enableUpcomingFeature("ImmutableWeakCaptures"),
+			]
+		),
+		.testTarget(
+			name: "ISORecorderSharedTests",
+			dependencies: ["ISORecorderShared"]
+		),
+	]
+)
