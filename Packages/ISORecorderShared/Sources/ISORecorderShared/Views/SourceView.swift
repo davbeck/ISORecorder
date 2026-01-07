@@ -28,7 +28,7 @@ struct SourcesView: View {
 }
 
 struct SourceView: View {
-	@Shared(.feature(.videoPreviews)) var videoPreviewsEnabled: Bool
+	@Feature(.videoPreviews) var videoPreviewsEnabled: Bool
 
 	var source: any FrameSource
 	var recorder: StreamSession?

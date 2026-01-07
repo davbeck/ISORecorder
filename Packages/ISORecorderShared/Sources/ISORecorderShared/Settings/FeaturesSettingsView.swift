@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 struct FeaturesSettingsView: View {
 	var body: some View {
 		List {
-			ForEach(Feature.allCases, id: \.self) { feature in
+			ForEach(FeatureFlag.allCases, id: \.self) { feature in
 				FeatureToggle(feature: feature)
 			}
 		}
@@ -17,17 +17,17 @@ struct FeaturesSettingsView: View {
 }
 
 struct FeatureToggle: View {
-	var feature: Feature
+	var feature: FeatureFlag
 
-	@Shared private var isEnabled: Bool
+	@Feature private var isEnabled: Bool
 
-	init(feature: Feature) {
+	init(feature: FeatureFlag) {
 		self.feature = feature
-		self._isEnabled = Shared(.feature(feature))
+		self._isEnabled = Feature(feature)
 	}
 
 	var body: some View {
-		Toggle(isOn: Binding($isEnabled)) {
+		Toggle(isOn: $isEnabled) {
 			switch feature {
 			case .useShortKeyframeInterval:
 				Text("Use short keyframe interval")

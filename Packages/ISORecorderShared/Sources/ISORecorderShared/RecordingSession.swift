@@ -287,7 +287,7 @@ final class VideoWriterSession: WriterSession {
 		name: String,
 		size: CGSize
 	) throws {
-		@Shared(.feature(.useShortKeyframeInterval)) var useShortKeyframeInterval: Bool
+		@Feature(.useShortKeyframeInterval) var useShortKeyframeInterval: Bool
 
 		self.size = size
 
