@@ -8,6 +8,8 @@ import Sharing
 import VideoToolbox
 
 public actor StreamSession {
+	@Feature(.recordingDuration) private var recordingDurationEnabled
+
 	let frameSource: any FrameSource
 
 	private var lastVideoTime: CMTime = .zero
@@ -22,6 +24,8 @@ public actor StreamSession {
 	}
 
 	private var activeItem: String = ""
+
+	nonisolated let info = StreamSessionInfo()
 
 	init(frameSource: any FrameSource, activeItem: String) {
 		self.frameSource = frameSource
@@ -106,11 +110,21 @@ public actor StreamSession {
 								name: activeItem
 							)
 							audioWriterSession = writerSession
+
+							if recordingDurationEnabled {
+								await self.info.startAudio(at: presentationTime)
+							}
 						}
 
 						try writerSession.appendAudio(sampleBuffer)
 
 						lastAudioTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
+
+						if recordingDurationEnabled {
+//							Task { @MainActor [lastAudioTime] in
+								self.info.audioInfo?.lastTime = lastAudioTime
+//							}
+						}
 					} catch {
 						log.error(error)
 						audioWriterSession = nil
@@ -134,6 +148,10 @@ public actor StreamSession {
 								size: frame.resolution
 							)
 							videoWriterSession = writerSession
+
+							if recordingDurationEnabled {
+								await self.info.startVideo(at: presentationTime)
+							}
 						}
 
 						guard let sampleBuffer = frame.sampleBuffer else {
@@ -144,6 +162,12 @@ public actor StreamSession {
 						try writerSession.appendVideo(sampleBuffer)
 
 						lastVideoTime = presentationTime
+
+						if recordingDurationEnabled {
+//							Task { @MainActor [lastVideoTime] in
+								self.info.videoInfo?.lastTime = lastVideoTime
+//							}
+						}
 					} catch {
 						log.error(error)
 						videoWriterSession = nil

@@ -7,6 +7,7 @@ public enum FeatureFlag: String, CaseIterable {
 	case ndiAudio
 	case videoPreviews
 	case audioMeters
+	case recordingDuration
 }
 
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {

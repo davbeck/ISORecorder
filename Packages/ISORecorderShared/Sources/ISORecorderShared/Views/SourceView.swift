@@ -30,6 +30,7 @@ struct SourcesView: View {
 struct SourceView: View {
 	@Feature(.videoPreviews) var videoPreviewsEnabled: Bool
 	@Feature(.audioMeters) var audioMetersEnabled: Bool
+	@Feature(.recordingDuration) private var recordingDurationEnabled
 
 	var source: any FrameSource
 	var recorder: StreamSession?
@@ -40,8 +41,9 @@ struct SourceView: View {
 				Text(source.name)
 					.font(.headline)
 
-				Text("00:00:36")
-					.font(.largeTitle)
+				if recordingDurationEnabled {
+					RecorderInfoView(info: recorder?.info.videoInfo)
+				}
 			}
 			.padding(.horizontal)
 			.padding(.top)
@@ -76,23 +78,19 @@ struct SourceView: View {
 	}
 }
 
-// struct RecorderInfoView: View {
-//	var info: StreamSessionWriterInfo
-//
-//	var body: some View {
-//		VStack(alignment: .leading, spacing: 2) {
-//			HStack(spacing: 4) {
-//				Text(info.outputURL.lastPathComponent)
-//					.foregroundStyle(.secondary)
-//
-//				Spacer()
-//
-//				Text(info.duration.formatted(Duration.TimeFormatStyle(pattern: .minuteSecond)))
-//					.foregroundStyle(.secondary)
-//			}
-//		}
-//	}
-// }
+struct RecorderInfoView: View {
+	var info: StreamSessionWriterInfo?
+
+	var duration: Duration {
+		info?.duration ?? .zero
+	}
+
+	var body: some View {
+		Text(duration.formatted(Duration.TimeFormatStyle(pattern: .hourMinuteSecond)))
+			.font(.largeTitle)
+			.foregroundStyle(info == nil ? .tertiary : .primary)
+	}
+}
 
 #Preview {
 	SourcesView(sources: [
