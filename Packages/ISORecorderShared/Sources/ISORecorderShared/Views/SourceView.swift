@@ -29,6 +29,7 @@ struct SourcesView: View {
 
 struct SourceView: View {
 	@Feature(.videoPreviews) var videoPreviewsEnabled: Bool
+	@Feature(.audioMeters) var audioMetersEnabled: Bool
 
 	var source: any FrameSource
 	var recorder: StreamSession?
@@ -57,13 +58,17 @@ struct SourceView: View {
 			}
 
 			if source.hasAudio {
-				VStack(spacing: 2) {
-					Rectangle()
-						.fill(.green)
-						.frame(height: 10)
-					Rectangle()
-						.fill(.green)
-						.frame(height: 10)
+				if audioMetersEnabled {
+					MultiChannelMetersView(source: source)
+				} else {
+					VStack(spacing: 2) {
+						Rectangle()
+							.fill(.green)
+							.frame(height: 10)
+						Rectangle()
+							.fill(.green)
+							.frame(height: 10)
+					}
 				}
 			}
 		}

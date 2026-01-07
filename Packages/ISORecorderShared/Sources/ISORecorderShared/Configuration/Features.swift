@@ -4,7 +4,9 @@ import SwiftUI
 public enum FeatureFlag: String, CaseIterable {
 	case useShortKeyframeInterval
 	case remoteControlServer
+	case ndiAudio
 	case videoPreviews
+	case audioMeters
 }
 
 public extension SharedKey where Self == AppStorageKey<Bool>.Default {
@@ -14,7 +16,7 @@ public extension SharedKey where Self == AppStorageKey<Bool>.Default {
 }
 
 @propertyWrapper
-public struct Feature: DynamicProperty {
+public struct Feature: DynamicProperty, Sendable {
 	@Shared public var wrappedValue: Bool
 
 	public init(_ featureFlag: FeatureFlag) {

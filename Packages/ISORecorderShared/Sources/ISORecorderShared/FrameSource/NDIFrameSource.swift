@@ -2,6 +2,8 @@ import CoreMedia
 import NDI
 
 struct NDIFrameSource: FrameSource {
+	@Feature(.ndiAudio) var ndiAudioEnabled
+
 	var player: NDIPlayer
 
 	func frames() -> any AsyncSequence<Frame, Never> {
@@ -10,8 +12,12 @@ struct NDIFrameSource: FrameSource {
 				switch frame {
 				case let .video(frame):
 					return Frame.video(frame)
-//				case let .audio(frame):
-//					return Frame.audio(frame)
+				case let .audio(frame):
+					if ndiAudioEnabled {
+						return Frame.audio(frame)
+					} else {
+						return nil
+					}
 				default:
 					return nil
 				}
@@ -27,7 +33,7 @@ struct NDIFrameSource: FrameSource {
 	}
 
 	var hasAudio: Bool {
-		false
+		ndiAudioEnabled
 	}
 
 	var hasVideo: Bool {

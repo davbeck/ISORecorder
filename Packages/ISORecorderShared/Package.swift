@@ -16,6 +16,7 @@ let package = Package(
 		.package(url: "https://github.com/SFSafeSymbols/SFSafeSymbols.git", from: "7.0.0"),
 		.package(url: "https://github.com/pointfreeco/swift-sharing.git", from: "2.2.0"),
 		.package(url: "https://github.com/helje5/NWHTTPProtocol.git", from: "0.1.0"),
+		.package(url: "https://github.com/apple/swift-algorithms.git", from: "1.2.1"),
 
 		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "477b8a3416dd13f3d280c06e50040ee9d269778a"),
 		.package(path: "../../../swift-ndi"),
@@ -27,6 +28,7 @@ let package = Package(
 				.product(name: "SFSafeSymbols", package: "sfsafesymbols"),
 				.product(name: "Sharing", package: "swift-sharing"),
 				.product(name: "NWHTTPServer", package: "nwhttpprotocol"),
+				.product(name: "Algorithms", package: "swift-algorithms"),
 
 				.product(name: "ProPresenter", package: "swift-propresenter"),
 				.product(name: "NDI", package: "swift-ndi"),

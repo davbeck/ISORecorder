@@ -33,8 +33,12 @@ struct FeatureToggle: View {
 				Text("Use short keyframe interval")
 			case .remoteControlServer:
 				Text("Remote control server enabled")
+			case .ndiAudio:
+				Text("NDI audio enabled")
 			case .videoPreviews:
 				Text("Video previews enabled")
+			case .audioMeters:
+				Text("Audio meters enabled")
 			}
 		}
 	}
