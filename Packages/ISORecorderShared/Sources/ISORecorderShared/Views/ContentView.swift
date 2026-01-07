@@ -32,10 +32,6 @@ public struct ContentView: View {
 
 			Divider()
 
-			segmentBar()
-
-			Divider()
-
 			SourcesView(sources: manager.sources.map {
 				($0, manager.recorders[$0.sourceID])
 			})
@@ -58,7 +54,11 @@ public struct ContentView: View {
 			.imageScale(.large)
 
 			Divider()
+			
+			CurrentSectionBar()
 
+			Divider()
+			
 			Spacer()
 
 			VStack(alignment: .trailing) {
@@ -83,35 +83,10 @@ public struct ContentView: View {
 		}
 		.fixedSize(horizontal: false, vertical: true)
 	}
-
-	@ViewBuilder
-	fileprivate func segmentBar() -> some View {
-		HStack {
-			VStack(alignment: .leading) {
-				Text(manager.currentItemName)
-
-				if let client = proPresenter.client {
-					LabeledContent(client.baseURL.formatted(.url.scheme(.never).host().port(.always))) {
-						ProPresenterStatusLabel(client: client)
-							.labelStyle(.iconOnly)
-					}
-					.font(.footnote)
-				}
-			}
-
-			Spacer()
-
-			Button {
-				manager.chop()
-			} label: {
-				Label("Chop", systemSymbol: .scissors)
-			}
-			.disabled(!manager.isActive)
-		}
-		.padding()
-	}
 }
 
 #Preview {
 	ContentView()
+		.frame(width: 1024, height: 600)
+		.preferredColorScheme(.dark)
 }

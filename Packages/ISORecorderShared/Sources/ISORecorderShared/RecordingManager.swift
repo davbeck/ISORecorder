@@ -14,7 +14,7 @@ public protocol RecordingManagerProtocol: Sendable {
 
 	var isActive: Bool { get nonmutating set }
 
-	var currentItemName: String { get }
+	var currentItemName: String { get nonmutating set }
 
 	var recorders: [AnyHashable: StreamSession] { get }
 	var sources: [any FrameSource] { get }
@@ -68,6 +68,7 @@ final class RecordingManager: RecordingManagerProtocol {
 		await authorize(.video)
 
 		self.trackIsActive()
+		self.trackProPresenterItem()
 		self.trackActiveItem()
 	}
 
@@ -99,12 +100,7 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	var recorders: [AnyHashable: StreamSession] = [:]
 
-	var currentItemName: String {
-		return
-			proPresenterClient?.presentationCurrent?.presentation?.id.name ??
-			proPresenterClient?.activePlaylist?.presentation?.item?.name ??
-			""
-	}
+	var currentItemName: String = ""
 
 	var sources: [any FrameSource] {
 		var frameSources: [any FrameSource] = []
@@ -150,11 +146,19 @@ final class RecordingManager: RecordingManagerProtocol {
 				}
 			}
 		}
+
 		for source in frameSources {
 			if recorders[source.sourceID] == nil {
+				let activeItem: String = [
+					currentItemName,
+					source.name,
+				]
+				.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+				.joined(separator: " ")
+
 				let recorder = StreamSession(
 					frameSource: source,
-					activeItem: "\(currentItemName) \(source.name)"
+					activeItem: activeItem
 				)
 				recorders[source.sourceID] = recorder
 
@@ -172,6 +176,24 @@ final class RecordingManager: RecordingManagerProtocol {
 			}
 		}
 		recorders.removeAll()
+	}
+
+	func trackProPresenterItem() {
+		let activeItem = withObservationTracking {
+			self.proPresenterClient?.presentationCurrent?.presentation?.id.name ??
+				self.proPresenterClient?.activePlaylist?.presentation?.item?.name
+		} onChange: { [weak self] in
+			guard let self else { return }
+			RunLoop.main.schedule {
+				MainActor.assumeIsolated {
+					self.trackProPresenterItem()
+				}
+			}
+		}
+
+		if let activeItem {
+			self.currentItemName = activeItem
+		}
 	}
 
 	func trackActiveItem() {
