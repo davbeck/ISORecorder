@@ -12,7 +12,7 @@ struct SourcesView: View {
 		ScrollView {
 			LazyVGrid(
 				columns: [
-					GridItem(.adaptive(minimum: 350, maximum: 600), spacing: 20),
+					GridItem(.adaptive(minimum: 350, maximum: 800), spacing: 20),
 				],
 				spacing: 20
 			) {
@@ -28,6 +28,8 @@ struct SourcesView: View {
 }
 
 struct SourceView: View {
+	@Shared(.feature(.videoPreviews)) var videoPreviewsEnabled: Bool
+
 	var source: any FrameSource
 	var recorder: StreamSession?
 
@@ -44,8 +46,14 @@ struct SourceView: View {
 			.padding(.top)
 
 			if source.hasVideo {
-				Rectangle()
-					.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
+				ZStack {
+					Rectangle()
+
+					if videoPreviewsEnabled {
+						AVSampleBufferView(frameSource: source)
+					}
+				}
+				.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
 			}
 
 			if source.hasAudio {
@@ -100,7 +108,7 @@ struct SourceView: View {
 				name: "Blackmagic Streaming Encoder 4K"
 			),
 			recorder: nil
-		)
+		),
 	])
 	.frame(width: 1024, height: 425)
 }

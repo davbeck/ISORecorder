@@ -15,7 +15,7 @@ struct ISORecorderApp: App {
 
 	@Shared(.configuration) private var configuration
 
-	@Shared(.remoteControlServer) private var remoteControlServerEnabled
+	@Shared(.feature(.remoteControlServer)) private var remoteControlServerEnabled
 
 	init() {
 		SentrySDK.start { options in

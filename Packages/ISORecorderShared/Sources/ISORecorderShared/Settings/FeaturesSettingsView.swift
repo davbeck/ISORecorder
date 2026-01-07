@@ -4,18 +4,39 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct FeaturesSettingsView: View {
-	@Shared(.useShortKeyframeInterval) private var useShortKeyframeInterval
-	@Shared(.remoteControlServer) private var remoteControlServer
-
 	var body: some View {
 		List {
-			Toggle("Use short keyframe interval", isOn: Binding($useShortKeyframeInterval))
-
-			Toggle("Enable remote control", isOn: Binding($remoteControlServer))
+			ForEach(Feature.allCases, id: \.self) { feature in
+				FeatureToggle(feature: feature)
+			}
 		}
 		.alternatingRowBackgrounds()
 		.listStyle(.bordered)
 		.padding()
+	}
+}
+
+struct FeatureToggle: View {
+	var feature: Feature
+
+	@Shared private var isEnabled: Bool
+
+	init(feature: Feature) {
+		self.feature = feature
+		self._isEnabled = Shared(.feature(feature))
+	}
+
+	var body: some View {
+		Toggle(isOn: Binding($isEnabled)) {
+			switch feature {
+			case .useShortKeyframeInterval:
+				Text("Use short keyframe interval")
+			case .remoteControlServer:
+				Text("Remote control server enabled")
+			case .videoPreviews:
+				Text("Video previews enabled")
+			}
+		}
 	}
 }
 
