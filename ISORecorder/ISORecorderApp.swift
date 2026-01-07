@@ -11,8 +11,11 @@ import SwiftUI
 struct ISORecorderApp: App {
 	@Environment(\.openWindow) private var openWindow
 	@Dependency(\.recordingManager) private var manager
+	@Dependency(\.remoteControlServer) private var remoteControlServer
 
 	@Shared(.configuration) private var configuration
+
+	@Shared(.remoteControlServer) private var remoteControlServerEnabled
 
 	init() {
 		SentrySDK.start { options in
@@ -23,6 +26,12 @@ struct ISORecorderApp: App {
 
 		Task { [manager] in
 			await manager.start()
+		}
+
+		if remoteControlServerEnabled {
+			Task { [remoteControlServer] in
+				await remoteControlServer.start()
+			}
 		}
 
 //			do {

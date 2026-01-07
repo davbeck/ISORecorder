@@ -22,6 +22,12 @@ public protocol RecordingManagerProtocol: Sendable {
 	func chop()
 }
 
+extension RecordingManagerProtocol {
+	func setActive(_ active: Bool) {
+		self.isActive = active
+	}
+}
+
 @MainActor
 @Observable
 final class RecordingManager: RecordingManagerProtocol {

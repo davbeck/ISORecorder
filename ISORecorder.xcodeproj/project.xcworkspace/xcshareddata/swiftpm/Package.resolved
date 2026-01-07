@@ -1,5 +1,5 @@
 {
-  "originHash" : "0067067e3cf47524e4928aa4724bfe778d5eeb4a508054bcc59365d35a081dc0",
+  "originHash" : "146254a3e0d473df8b3e9a16283c03808877756df96fab9c8701a7aaa8840ce6",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "fd16d76fd8b9a976d88bfb6cacc05ca8d19c91b6",
         "version" : "1.1.0"
+      }
+    },
+    {
+      "identity" : "nwhttpprotocol",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/helje5/NWHTTPProtocol.git",
+      "state" : {
+        "revision" : "1f7c0f76667ca68710d4eb9aa83fbf78669c586c",
+        "version" : "0.1.0"
       }
     },
     {
