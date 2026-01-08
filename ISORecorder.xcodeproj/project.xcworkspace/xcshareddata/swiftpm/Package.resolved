@@ -110,6 +110,14 @@
       }
     },
     {
+      "identity" : "swift-ndi",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/davbeck/swift-ndi.git",
+      "state" : {
+        "revision" : "d28b0fe4664aac80f3ae9700fa3d73909b53a387"
+      }
+    },
+    {
       "identity" : "swift-numerics",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-numerics.git",

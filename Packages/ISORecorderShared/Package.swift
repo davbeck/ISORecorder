@@ -19,7 +19,9 @@ let package = Package(
 		.package(url: "https://github.com/apple/swift-algorithms.git", from: "1.2.1"),
 
 		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "477b8a3416dd13f3d280c06e50040ee9d269778a"),
-		.package(path: "../../../swift-ndi"),
+
+		.package(url: "https://github.com/davbeck/swift-ndi.git", revision: "d28b0fe4664aac80f3ae9700fa3d73909b53a387"),
+//		.package(path: "../../../swift-ndi"),
 	],
 	targets: [
 		.target(
