@@ -32,9 +32,7 @@ public struct ContentView: View {
 
 			Divider()
 
-			SourcesView(sources: manager.sources.map {
-				($0, manager.recorders[$0.sourceID])
-			})
+			SourcesView(sources: manager.sources)
 		}
 	}
 

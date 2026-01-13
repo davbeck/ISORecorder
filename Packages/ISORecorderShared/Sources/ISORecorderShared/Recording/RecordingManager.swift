@@ -16,8 +16,7 @@ public protocol RecordingManagerProtocol: Sendable {
 
 	var currentItemName: String { get nonmutating set }
 
-	var recorders: [AnyHashable: StreamSession] { get }
-	var sources: [any FrameSource] { get }
+	var sources: [SourceManager] { get }
 
 	func chop()
 }
@@ -98,37 +97,48 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 	}
 
-	var recorders: [AnyHashable: StreamSession] = [:]
-
 	var currentItemName: String = ""
 
-	var sources: [any FrameSource] {
-		var frameSources: [any FrameSource] = []
-		frameSources.append(contentsOf:
-			configuration.ndiSourceNames
-				.map { NDIFrameSource(player: NDIPlayer.player(for: $0)) }
-		)
-		frameSources.append(contentsOf:
-			(configuration.videoDeviceIDs + configuration.audioDeviceIDs)
-				.compactMap { AVDeviceFrameSource(deviceID: $0) }
-		)
+	private var recorders: [Source.ID: StreamSession] = [:]
+	private var connections: [ConnectionID: any FrameSource] = [:]
+	var sources: [SourceManager] {
+		let configSources = configuration.sources
+		let configSourceIDs = configSources.map(\.connectionType)
 
-		return frameSources
+		connections = connections.filter { configSourceIDs.contains($0.key) }
+
+		let sources = configSources.compactMap { source -> SourceManager? in
+			let recorder = self.recorders[source.id]
+
+			if let frameSource = connections[source.connectionType] {
+				return SourceManager(config: source, frameSource: frameSource, recorder: recorder)
+			} else {
+				guard let frameSource = self.createFrameSource(for: source) else { return nil }
+				connections[source.connectionType] = frameSource
+
+				return SourceManager(config: source, frameSource: frameSource, recorder: recorder)
+			}
+		}
+
+		return sources
+	}
+
+	private func createFrameSource(for source: Source) -> (any FrameSource)? {
+		switch source.connectionType {
+		case let .ndi(name):
+			return NDIFrameSource(
+				player: NDIPlayer.player(for: name)
+			)
+		case let .videoDevice, .audioDevice:
+			return AVDeviceFrameSource(
+				source: source
+			)
+		}
 	}
 
 	func startCapture() {
-		let frameSources: [any FrameSource] = withObservationTracking {
-			var frameSources: [any FrameSource] = []
-			frameSources.append(contentsOf:
-				configuration.ndiSourceNames
-					.map { NDIFrameSource(player: NDIPlayer.player(for: $0)) }
-			)
-			frameSources.append(contentsOf:
-				(configuration.videoDeviceIDs + configuration.audioDeviceIDs)
-					.compactMap { AVDeviceFrameSource(deviceID: $0) }
-			)
-
-			return frameSources
+		let sources = withObservationTracking {
+			self.sources
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
@@ -138,29 +148,26 @@ final class RecordingManager: RecordingManagerProtocol {
 			}
 		}
 
-		for recorder in recorders.values {
-			if !frameSources.contains(where: { $0.sourceID == recorder.frameSource.sourceID }) {
-				recorders.removeValue(forKey: recorder.frameSource.sourceID)
+		let connectionIDs = sources.map { $0.connectionType }
+
+		// stop and remove recorders no longer being tracked
+		for (sourceID, recorder) in recorders {
+			if !sources.contains(where: { $0.id == sourceID && $0.connectionType == recorder.connectionID }) {
+				recorders.removeValue(forKey: sourceID)
 				Task {
 					await recorder.stop()
 				}
 			}
 		}
 
-		for source in frameSources {
-			if recorders[source.sourceID] == nil {
-				let activeItem: String = [
-					currentItemName,
-					source.name,
-				]
-				.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-				.joined(separator: " ")
-
+		for source in sources {
+			if recorders[source.id] == nil {
 				let recorder = StreamSession(
-					frameSource: source,
-					activeItem: activeItem
+					connectionID: source.connectionType,
+					frameSource: source.frameSource,
+					activeItem: ""
 				)
-				recorders[source.sourceID] = recorder
+				recorders[source.id] = recorder
 
 				Task {
 					await recorder.start()
@@ -197,8 +204,28 @@ final class RecordingManager: RecordingManagerProtocol {
 	}
 
 	func trackActiveItem() {
-		let activeItem = withObservationTracking {
-			self.currentItemName
+		withObservationTracking {
+			let sources = self.configuration.sources
+
+			for (sourceID, recorder) in recorders {
+				guard let source = sources.first(where: { $0.id == sourceID }) else { continue }
+
+				let activeItem: String = [
+					currentItemName,
+					source.name,
+				]
+				.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+				.joined(separator: " ")
+
+				Task {
+					do {
+						try await recorder.update(activeItem: activeItem)
+					} catch {
+						log.error("failed to update active item", error)
+					}
+				}
+			}
+
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
@@ -207,25 +234,15 @@ final class RecordingManager: RecordingManagerProtocol {
 				}
 			}
 		}
-
-		Task {
-			for recorder in recorders.values {
-				do {
-					try await recorder.update(activeItem: "\(activeItem) \(recorder.frameSource.name)")
-				} catch {
-					log.error("failed to update active item", error)
-				}
-			}
-		}
 	}
 
 	func chop() {
-		for recorder in recorders.values {
+		for (sourceID, recorder) in recorders {
 			Task {
 				do {
 					try await recorder.chop()
 				} catch {
-					log.error("failed to chop \(recorder.frameSource.name)", error)
+					log.error("failed to chop \(sourceID)", error)
 				}
 			}
 		}
@@ -241,11 +258,11 @@ final class RecordingManagerMock: RecordingManagerProtocol {
 
 	var currentItemName: String = ""
 
-	private(set) var recorders: [AnyHashable: StreamSession] = [:]
+	private(set) var recorders: [Source.ID: StreamSession] = [:]
 
-	let sources: [any FrameSource]
+	let sources: [SourceManager]
 
-	nonisolated init(sources: [any FrameSource] = []) {
+	nonisolated init(sources: [SourceManager] = []) {
 		self.sources = sources
 	}
 

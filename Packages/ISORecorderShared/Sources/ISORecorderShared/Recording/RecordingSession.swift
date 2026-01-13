@@ -10,6 +10,7 @@ import VideoToolbox
 public actor StreamSession {
 	@Feature(.recordingDuration) private var recordingDurationEnabled
 
+	let connectionID: ConnectionID
 	let frameSource: any FrameSource
 
 	private var lastVideoTime: CMTime = .zero
@@ -27,7 +28,8 @@ public actor StreamSession {
 
 	nonisolated let info = StreamSessionInfo()
 
-	init(frameSource: any FrameSource, activeItem: String) {
+	init(connectionID: ConnectionID, frameSource: any FrameSource, activeItem: String) {
+		self.connectionID = connectionID
 		self.frameSource = frameSource
 		self.activeItem = activeItem
 	}

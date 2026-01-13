@@ -30,7 +30,7 @@ public struct SettingsView: View {
 
 			// Boxcast
 		}
-		.frame(width: 450, height: 250)
+		.frame(width: 800, height: 400)
 	}
 }
 

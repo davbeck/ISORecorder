@@ -11,8 +11,8 @@ struct MultiChannelMetersView: View {
 				_MultiChannelMetersView(meter: meter)
 			}
 		}
-		.task(id: source.sourceID) {
-			if meter?.source.sourceID != source.sourceID {
+		.task(id: source.id) {
+			if meter?.source.id != source.id {
 				meter = .init(source: source)
 			}
 		}

@@ -17,16 +17,11 @@ public protocol AudioFrame: Sendable {
 }
 
 public protocol FrameSource: Sendable, Identifiable {
-	func frames() -> any AsyncSequence<Frame, Never>
-
-	var name: String { get }
+	var id: ConnectionID { get }
 
 	var hasAudio: Bool { get }
-	var hasVideo: Bool { get }
-}
 
-extension FrameSource {
-	var sourceID: AnyHashable {
-		AnyHashable(id)
-	}
+	var hasVideo: Bool { get }
+
+	func frames() -> any AsyncSequence<Frame, Never>
 }

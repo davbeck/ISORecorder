@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ProPresenter
 import Sharing
@@ -9,36 +10,63 @@ public extension SharedKey where Self == FileStorageKey<Configuration>.Default {
 }
 
 public struct Configuration: Codable, Equatable, Sendable {
-	public var ndiSourceNames: [String] = []
-	public var videoDeviceIDs: [String] = []
-	public var audioDeviceIDs: [String] = []
+	public var sources: [Source] = []
 	public var proPresenter: ProPresenter = .init()
 
 	public static let defaultRecordingDirectoryURL = URL.moviesDirectory.appending(component: "Recordings")
 	public var recordingDirectory: URL
 
 	public init(
-		ndiSourceNames: [String] = [],
-		videoDeviceIDs: [String] = [],
-		audioDeviceIDs: [String] = [],
+		sources: [Source] = [],
 		proPresenter: ProPresenter = .init(),
 		recordingDirectory: URL = Configuration.defaultRecordingDirectoryURL
 	) {
-		self.ndiSourceNames = ndiSourceNames
-		self.videoDeviceIDs = videoDeviceIDs
-		self.audioDeviceIDs = audioDeviceIDs
+		self.sources = sources
 		self.proPresenter = proPresenter
 		self.recordingDirectory = recordingDirectory
+	}
+
+	private enum CodingKeys: String, CodingKey {
+		case sources
+		case ndiSourceNames // Legacy
+		case videoDeviceIDs // Legacy
+		case audioDeviceIDs // Legacy
+		case proPresenter
+		case recordingDirectory
 	}
 
 	public init(from decoder: any Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 
-		ndiSourceNames = try container.decodeIfPresent([String].self, forKey: .ndiSourceNames) ?? []
-		videoDeviceIDs = try container.decodeIfPresent([String].self, forKey: .videoDeviceIDs) ?? []
-		audioDeviceIDs = try container.decodeIfPresent([String].self, forKey: .audioDeviceIDs) ?? []
 		proPresenter = try container.decodeIfPresent(ProPresenter.self, forKey: .proPresenter) ?? .init()
 		recordingDirectory = try container.decodeIfPresent(URL.self, forKey: .recordingDirectory) ?? Configuration.defaultRecordingDirectoryURL
+
+		// Try to decode new unified sources array first
+		if let newSources = try container.decodeIfPresent([Source].self, forKey: .sources) {
+			sources = newSources
+		} else {
+			// Migration: Convert old format to new
+			var migratedSources: [Source] = []
+
+			let ndiNames = try container.decodeIfPresent([String].self, forKey: .ndiSourceNames) ?? []
+			migratedSources.append(contentsOf: ndiNames.map { Source.ndi($0) })
+
+			let videoIDs = try container.decodeIfPresent([String].self, forKey: .videoDeviceIDs) ?? []
+			migratedSources.append(contentsOf: videoIDs.compactMap { AVCaptureDevice(uniqueID: $0) }.map { Source.videoDevice($0) })
+
+			let audioIDs = try container.decodeIfPresent([String].self, forKey: .audioDeviceIDs) ?? []
+			migratedSources.append(contentsOf: audioIDs.compactMap { AVCaptureDevice(uniqueID: $0) }.map { Source.audioDevice($0) })
+
+			sources = migratedSources
+		}
+	}
+
+	public func encode(to encoder: any Encoder) throws {
+		var container = encoder.container(keyedBy: CodingKeys.self)
+		try container.encode(sources, forKey: .sources)
+		try container.encode(proPresenter, forKey: .proPresenter)
+		try container.encode(recordingDirectory, forKey: .recordingDirectory)
+		// Note: Legacy keys are NOT encoded - new format only
 	}
 
 	public struct ProPresenter: Codable, Hashable, Sendable {
@@ -64,7 +92,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 
 		public var url: URL? {
 			guard enabled else { return nil }
-			
+
 			var components = URLComponents()
 			components.scheme = "http"
 			components.host = self.host

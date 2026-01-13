@@ -3,8 +3,14 @@ import NDI
 
 struct NDIFrameSource: FrameSource {
 	@Feature(.ndiAudio) var ndiAudioEnabled
+	
+	let id: ConnectionID
+	let player: NDIPlayer
 
-	var player: NDIPlayer
+	init(player: NDIPlayer) {
+		self.id = .ndi(name: player.sourceName)
+		self.player = player
+	}
 
 	func frames() -> any AsyncSequence<Frame, Never> {
 		player.frames()
@@ -24,12 +30,12 @@ struct NDIFrameSource: FrameSource {
 			}
 	}
 
-	var name: String {
+	var sourceName: String {
 		player.sourceName
 	}
 
-	var id: String {
-		player.sourceName
+	var connectionType: ConnectionID {
+		.ndi(name: player.sourceName)
 	}
 
 	var hasAudio: Bool {

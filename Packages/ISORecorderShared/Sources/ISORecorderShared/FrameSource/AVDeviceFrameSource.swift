@@ -1,11 +1,13 @@
 import AVFoundation
 
 actor AVDeviceFrameSource: FrameSource {
-	var device: AVCaptureDevice
+	let id: ConnectionID
+	
+	let device: AVCaptureDevice
 
 	nonisolated let name: String
 
-	nonisolated let id: String
+	nonisolated let connectionType: ConnectionID
 
 	nonisolated let hasAudio: Bool
 
@@ -16,13 +18,17 @@ actor AVDeviceFrameSource: FrameSource {
 	let captureVideoOutput = AVCaptureVideoDataOutput()
 	let delegate = SampleBufferDelegate()
 
-	init?(deviceID: String) {
-		guard let device = AVCaptureDevice(uniqueID: deviceID) else { return nil }
-		
+	init?(source: Source) {
+		guard
+			let deviceID = source.connectionType.deviceID,
+			let device = AVCaptureDevice(uniqueID: deviceID)
+		else { return nil }
+
+		self.id = source.connectionType
 		self.device = device
 
-		self.name = device.localizedName
-		self.id = device.uniqueID
+		self.name = source.name
+		self.connectionType = source.connectionType
 
 		self.hasAudio = device.hasMediaType(.audio)
 		self.hasVideo = device.hasMediaType(.video)

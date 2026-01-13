@@ -33,8 +33,8 @@ struct AVSampleBufferView: CALayerRepresentable {
 		var isTimebaseSynchronized: Bool = false
 
 		func update(layer: AVSampleBufferDisplayLayer, frameSource: any FrameSource) {
-			guard layer != self.layer || frameSource.sourceID != self.frameSource?.sourceID else { 
-				return 
+			guard layer != self.layer || frameSource.id != self.frameSource?.id else {
+				return
 			}
 			
 			self.layer = layer

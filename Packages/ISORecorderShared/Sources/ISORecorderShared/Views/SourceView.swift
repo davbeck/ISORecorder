@@ -6,7 +6,7 @@ import SwiftUI
 private let previewWidth: CGFloat = 300
 
 struct SourcesView: View {
-	var sources: [(source: any FrameSource, recorder: StreamSession?)]
+	var sources: [SourceManager]
 
 	var body: some View {
 		ScrollView {
@@ -16,11 +16,8 @@ struct SourcesView: View {
 				],
 				spacing: 20
 			) {
-				ForEach(sources, id: \.source.sourceID) { source in
-					SourceView(
-						source: source.source,
-						recorder: source.recorder
-					)
+				ForEach(sources) { source in
+					SourceView(source: source)
 				}
 			}
 		}
@@ -32,8 +29,7 @@ struct SourceView: View {
 	@Feature(.audioMeters) var audioMetersEnabled: Bool
 	@Feature(.recordingDuration) private var recordingDurationEnabled
 
-	var source: any FrameSource
-	var recorder: StreamSession?
+	var source: SourceManager
 
 	var body: some View {
 		VStack(alignment: .leading) {
@@ -42,26 +38,26 @@ struct SourceView: View {
 					.font(.headline)
 
 				if recordingDurationEnabled {
-					RecorderInfoView(info: recorder?.info.videoInfo)
+					RecorderInfoView(info: source.recorder?.info.videoInfo)
 				}
 			}
 			.padding(.horizontal)
 			.padding(.top)
 
-			if source.hasVideo {
+			if source.frameSource.hasVideo {
 				ZStack {
 					Rectangle()
 
 					if videoPreviewsEnabled {
-						AVSampleBufferView(frameSource: source)
+						AVSampleBufferView(frameSource: source.frameSource)
 					}
 				}
 				.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
 			}
 
-			if source.hasAudio {
+			if source.frameSource.hasAudio {
 				if audioMetersEnabled {
-					MultiChannelMetersView(source: source)
+					MultiChannelMetersView(source: source.frameSource)
 				} else {
 					VStack(spacing: 2) {
 						Rectangle()
@@ -92,48 +88,48 @@ struct RecorderInfoView: View {
 	}
 }
 
-#Preview {
-	SourcesView(sources: [
-		(
-			source: PreviewFrameSource(
-				name: "MEVO-KH4KR"
-			),
-			recorder: nil
-		),
-		(
-			source: PreviewFrameSource(
-				name: "Blackmagic Streaming Encoder 4K"
-			),
-			recorder: nil
-		),
-		(
-			source: PreviewFrameSource(
-				name: "Blackmagic Streaming Encoder 4K"
-			),
-			recorder: nil
-		),
-	])
-	.frame(width: 1024, height: 425)
-}
+// #Preview {
+//	SourcesView(sources: [
+//		(
+//			source: PreviewFrameSource(
+//				sourceName: "MEVO-KH4KR"
+//			),
+//			recorder: nil
+//		),
+//		(
+//			source: PreviewFrameSource(
+//				sourceName: "Blackmagic Streaming Encoder 4K"
+//			),
+//			recorder: nil
+//		),
+//		(
+//			source: PreviewFrameSource(
+//				sourceName: "Blackmagic Streaming Encoder 4K"
+//			),
+//			recorder: nil
+//		),
+//	])
+//	.frame(width: 1024, height: 425)
+// }
 
-#Preview("Video only") {
-	SourceView(
-		source: PreviewFrameSource(
-			name: "Facetime HD",
-			hasAudio: false
-		),
-		recorder: nil
-	)
-	.padding()
-}
-
-#Preview("Audio only") {
-	SourceView(
-		source: PreviewFrameSource(
-			name: "Internal mic",
-			hasVideo: false
-		),
-		recorder: nil
-	)
-	.padding()
-}
+// #Preview("Video only") {
+//	SourceView(
+//		source: PreviewFrameSource(
+//			sourceName: "Facetime HD",
+//			hasAudio: false
+//		),
+//		recorder: nil
+//	)
+//	.padding()
+// }
+//
+// #Preview("Audio only") {
+//	SourceView(
+//		source: PreviewFrameSource(
+//			sourceName: "Internal mic",
+//			hasVideo: false
+//		),
+//		recorder: nil
+//	)
+//	.padding()
+// }
