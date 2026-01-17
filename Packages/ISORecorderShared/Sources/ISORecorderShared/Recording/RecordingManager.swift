@@ -45,16 +45,7 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 	}
 
-	var isActive = false {
-		didSet {
-			guard isActive != oldValue else { return }
-			if isActive {
-				startCapture()
-			} else {
-				stopCapture()
-			}
-		}
-	}
+	var isActive = false
 
 	var proPresenterClient: ProPresenterClient? {
 		proPresenter.client
@@ -69,6 +60,7 @@ final class RecordingManager: RecordingManagerProtocol {
 		self.trackIsActive()
 		self.trackProPresenterItem()
 		self.trackActiveItem()
+		self.trackCapture()
 	}
 
 	func authorize(_ type: AVMediaType) async {
@@ -136,14 +128,15 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 	}
 
-	func startCapture() {
-		let sources = withObservationTracking {
-			self.sources
+	func trackCapture() {
+		let sources: [SourceManager] = withObservationTracking {
+			guard self.isActive else { return [] }
+			return self.sources
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
 				MainActor.assumeIsolated {
-					self.startCapture()
+					self.trackCapture()
 				}
 			}
 		}
@@ -174,15 +167,6 @@ final class RecordingManager: RecordingManagerProtocol {
 				}
 			}
 		}
-	}
-
-	func stopCapture() {
-		for recorder in recorders.values {
-			Task {
-				await recorder.stop()
-			}
-		}
-		recorders.removeAll()
 	}
 
 	func trackProPresenterItem() {
