@@ -59,7 +59,6 @@ final class RecordingManager: RecordingManagerProtocol {
 
 		self.trackIsActive()
 		self.trackProPresenterItem()
-		self.trackActiveItem()
 		self.trackCapture()
 	}
 
@@ -91,7 +90,9 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	var currentItemName: String = ""
 
+	@ObservationIgnored
 	private var recorders: [Source.ID: StreamSession] = [:]
+	@ObservationIgnored
 	private var connections: [ConnectionID: any FrameSource] = [:]
 	var sources: [SourceManager] {
 		let configSources = configuration.sources
@@ -129,41 +130,70 @@ final class RecordingManager: RecordingManagerProtocol {
 	}
 
 	func trackCapture() {
-		let sources: [SourceManager] = withObservationTracking {
-			guard self.isActive else { return [] }
-			return self.sources
+		withObservationTracking {
+			if self.isActive {
+				print("trackCapture isActive:", self.isActive)
+
+				let sources = self.sources
+				let connectionIDs = sources.map { $0.connectionType }
+				print("trackCapture connectionIDs:", connectionIDs)
+
+				print("trackCapture recorders:", recorders)
+				// stop and remove recorders no longer being tracked
+				for (sourceID, recorder) in recorders {
+					if !sources.contains(where: { $0.id == sourceID && $0.connectionType == recorder.connectionID }) {
+						recorders.removeValue(forKey: sourceID)
+						Task {
+							await recorder.stop()
+						}
+					}
+				}
+
+				for source in sources {
+					let activeItem: String = [
+						currentItemName,
+						source.name,
+					]
+					.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+					.joined(separator: " ")
+
+					if let recorder = recorders[source.id] {
+						Task {
+							try await recorder.update(
+								activeItem: activeItem,
+								videoEncodingConfig: source.videoEncodingConfig,
+								audioEncodingConfig: source.audioEncodingConfig
+							)
+						}
+					} else {
+						let recorder = StreamSession(
+							connectionID: source.connectionType,
+							frameSource: source.frameSource,
+							activeItem: activeItem,
+							videoEncodingConfig: source.videoEncodingConfig,
+							audioEncodingConfig: source.audioEncodingConfig
+						)
+						recorders[source.id] = recorder
+
+						Task {
+							await recorder.start()
+						}
+					}
+				}
+			} else {
+				// stop all recorders
+				for (sourceID, recorder) in recorders {
+					Task {
+						await recorder.stop()
+					}
+				}
+				recorders.removeAll()
+			}
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
 				MainActor.assumeIsolated {
 					self.trackCapture()
-				}
-			}
-		}
-
-		let connectionIDs = sources.map { $0.connectionType }
-
-		// stop and remove recorders no longer being tracked
-		for (sourceID, recorder) in recorders {
-			if !sources.contains(where: { $0.id == sourceID && $0.connectionType == recorder.connectionID }) {
-				recorders.removeValue(forKey: sourceID)
-				Task {
-					await recorder.stop()
-				}
-			}
-		}
-
-		for source in sources {
-			if recorders[source.id] == nil {
-				let recorder = StreamSession(
-					connectionID: source.connectionType,
-					frameSource: source.frameSource,
-					activeItem: ""
-				)
-				recorders[source.id] = recorder
-
-				Task {
-					await recorder.start()
 				}
 			}
 		}
@@ -184,39 +214,6 @@ final class RecordingManager: RecordingManagerProtocol {
 
 		if let activeItem {
 			self.currentItemName = activeItem
-		}
-	}
-
-	func trackActiveItem() {
-		withObservationTracking {
-			let sources = self.configuration.sources
-
-			for (sourceID, recorder) in recorders {
-				guard let source = sources.first(where: { $0.id == sourceID }) else { continue }
-
-				let activeItem: String = [
-					currentItemName,
-					source.name,
-				]
-				.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-				.joined(separator: " ")
-
-				Task {
-					do {
-						try await recorder.update(activeItem: activeItem)
-					} catch {
-						log.error("failed to update active item", error)
-					}
-				}
-			}
-
-		} onChange: { [weak self] in
-			guard let self else { return }
-			RunLoop.main.schedule {
-				MainActor.assumeIsolated {
-					self.trackActiveItem()
-				}
-			}
 		}
 	}
 
