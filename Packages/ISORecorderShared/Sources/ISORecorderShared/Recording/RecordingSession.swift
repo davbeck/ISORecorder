@@ -24,14 +24,43 @@ public actor StreamSession {
 		min(lastVideoTime, lastAudioTime)
 	}
 
-	private var activeItem: String = ""
+	private var activeItem: String = "" {
+		didSet {
+			guard activeItem != oldValue else { return }
+			videoWriterSession = nil
+			audioWriterSession = nil
+		}
+	}
+
+	var videoEncodingConfig: VideoEncodingConfig {
+		didSet {
+			guard videoEncodingConfig != oldValue else { return }
+			videoWriterSession = nil
+		}
+	}
+
+	var audioEncodingConfig: AudioEncodingConfig {
+		didSet {
+			guard audioEncodingConfig != oldValue else { return }
+			audioWriterSession = nil
+		}
+	}
 
 	nonisolated let info = StreamSessionInfo()
 
-	init(connectionID: ConnectionID, frameSource: any FrameSource, activeItem: String) {
+	init(
+		connectionID: ConnectionID,
+		frameSource: any FrameSource,
+		activeItem: String,
+		videoEncodingConfig: VideoEncodingConfig,
+		audioEncodingConfig: AudioEncodingConfig
+	) {
 		self.connectionID = connectionID
 		self.frameSource = frameSource
 		self.activeItem = activeItem
+
+		self.videoEncodingConfig = videoEncodingConfig
+		self.audioEncodingConfig = audioEncodingConfig
 	}
 
 	private var runTask: Task<Void, Never>? {
@@ -56,15 +85,18 @@ public actor StreamSession {
 		runTask = nil
 	}
 
-	func update(activeItem: String) throws {
-		guard self.activeItem != activeItem else { return }
-
+	func update(
+		activeItem: String,
+		videoEncodingConfig: VideoEncodingConfig,
+		audioEncodingConfig: AudioEncodingConfig
+	) {
 		self.activeItem = activeItem
 
-		try chop()
+		self.videoEncodingConfig = videoEncodingConfig
+		self.audioEncodingConfig = audioEncodingConfig
 	}
 
-	func chop() throws {
+	func chop() {
 		audioWriterSession = nil
 
 		videoWriterSession = nil
@@ -102,14 +134,17 @@ public actor StreamSession {
 						}
 
 						let presentationTime = sampleBuffer.outputPresentationTimeStamp
+						let sampleRate = frame.sampleRate
 
 						let writerSession: AudioWriterSession
-						if let existing = audioWriterSession, existing.isValid(for: presentationTime) {
+						if let existing = audioWriterSession, existing.isValid(for: presentationTime), existing.sampleRate == sampleRate {
 							writerSession = existing
 						} else {
 							writerSession = try AudioWriterSession(
 								startTime: presentationTime,
-								name: activeItem
+								name: activeItem,
+								sampleRate: sampleRate,
+								encodingConfig: audioEncodingConfig
 							)
 							audioWriterSession = writerSession
 
@@ -123,9 +158,7 @@ public actor StreamSession {
 						lastAudioTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
 
 						if recordingDurationEnabled {
-//							Task { @MainActor [lastAudioTime] in
-								self.info.audioInfo?.lastTime = lastAudioTime
-//							}
+							self.info.audioInfo?.lastTime = lastAudioTime
 						}
 					} catch {
 						log.error(error)
@@ -147,7 +180,8 @@ public actor StreamSession {
 							writerSession = try VideoWriterSession(
 								startTime: presentationTime,
 								name: activeItem,
-								size: frame.resolution
+								size: frame.resolution,
+								encodingConfig: videoEncodingConfig
 							)
 							videoWriterSession = writerSession
 
@@ -166,9 +200,7 @@ public actor StreamSession {
 						lastVideoTime = presentationTime
 
 						if recordingDurationEnabled {
-//							Task { @MainActor [lastVideoTime] in
-								self.info.videoInfo?.lastTime = lastVideoTime
-//							}
+							self.info.videoInfo?.lastTime = lastVideoTime
 						}
 					} catch {
 						log.error(error)
@@ -262,17 +294,35 @@ class WriterSession {
 final class AudioWriterSession: WriterSession {
 	let audioInput: AVAssetWriterInput
 
+	let sampleRate: Int
+
 	init(
 		startTime: CMTime,
-		name: String
+		name: String,
+		sampleRate: Int,
+		encodingConfig: AudioEncodingConfig
 	) throws {
-		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-			AVFormatIDKey: kAudioFormatMPEG4AAC,
+		self.sampleRate = sampleRate
 
-			AVSampleRateKey: 48000,
-			AVNumberOfChannelsKey: 1,
-			AVEncoderBitRateKey: 128_000,
-		])
+		var outputSettings: [String: Any] = [:]
+
+		switch encodingConfig.format {
+		case let .aac(bitrate: bitrate):
+			outputSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
+			outputSettings[AVEncoderBitRateKey] = bitrate
+		case .pcm:
+			// TODO: make this work
+			outputSettings[AVFormatIDKey] = kAudioFormatLinearPCM
+			//			outputSettings[AVLinearPCMBitDepthKey] =
+			//			outputSettings[AVLinearPCMIsBigEndianKey] =
+			//			outputSettings[AVLinearPCMIsFloatKey] =
+			//			outputSettings[AVLinearPCMIsNonInterleaved] =
+		}
+
+		outputSettings[AVSampleRateKey] = sampleRate
+		outputSettings[AVNumberOfChannelsKey] = 1 // if this is greater than 2 we must add AVChannelLayoutKey
+
+		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: outputSettings)
 
 		try super.init(startTime: startTime, name: name, type: .m4a)
 
@@ -303,6 +353,14 @@ final class AudioWriterSession: WriterSession {
 	}
 }
 
+private func defaultBitrate(for size: CGSize) -> Int {
+	if size.width * size.height > 1920 * 1080 {
+		return 30 * 1000 * 1000
+	} else {
+		return 15 * 1000 * 1000
+	}
+}
+
 final class VideoWriterSession: WriterSession {
 	let videoInput: AVAssetWriterInput
 
@@ -311,68 +369,61 @@ final class VideoWriterSession: WriterSession {
 	init(
 		startTime: CMTime,
 		name: String,
-		size: CGSize
+		size: CGSize,
+		encodingConfig: VideoEncodingConfig
 	) throws {
 		@Feature(.useShortKeyframeInterval) var useShortKeyframeInterval: Bool
 
 		self.size = size
 
-		// h.264
-		let bitrate = if size.width * size.height > 1920 * 1080 {
-			30 * 1000 * 1000
-		} else {
-			15 * 1000 * 1000
+		let codec = encodingConfig.codec
+
+		var videoCompressionProperties: [CFString: Any] = [:]
+
+		if !codec.isProRes {
+			switch encodingConfig.quality {
+			case .constantLow:
+				videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.25
+			case .constantMedium:
+				videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.50
+			case .constantHigh:
+				videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.75
+			case .lossless:
+				videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 1.00
+			case let .average(bitrate: bitrate):
+				videoCompressionProperties[kVTCompressionPropertyKey_AverageBitRate] = bitrate
+			}
+
+			if let maxKeyFrameInterval = encodingConfig.maxKeyFrameInterval {
+				videoCompressionProperties[kVTCompressionPropertyKey_MaxKeyFrameInterval] = maxKeyFrameInterval
+			}
 		}
 
-		var videoCompressionProperties: [CFString: Any] = [
-			kVTCompressionPropertyKey_AverageBitRate: bitrate,
-			kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_H264_High_5_2,
-		]
-		if useShortKeyframeInterval {
-			videoCompressionProperties[kVTCompressionPropertyKey_MaxKeyFrameInterval] = 1
+		switch codec {
+		case .h264:
+			videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_H264_High_5_2
+		case .hevc:
+			videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_HEVC_Main_AutoLevel
+		case .hevcWithAlpha:
+			videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_HEVC_Main_AutoLevel
+			videoCompressionProperties[kVTCompressionPropertyKey_TargetQualityForAlpha] = 0.75
+		case .proRes4444, .proRes422, .proRes422HQ, .proRes422LT, .proRes422Proxy, .appleProRes4444XQ:
+			break
+		default:
+			break
 		}
+
+		var outputSettings: [String: Any] = [
+			AVVideoCodecKey: codec.avCodecType,
+			AVVideoCompressionPropertiesKey: videoCompressionProperties,
+			AVVideoWidthKey: size.width,
+			AVVideoHeightKey: size.height,
+		]
 
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
-			outputSettings: [
-				AVVideoCodecKey: AVVideoCodecType.h264,
-				AVVideoWidthKey: size.width,
-				AVVideoHeightKey: size.height,
-
-				AVVideoCompressionPropertiesKey: videoCompressionProperties,
-			]
+			outputSettings: outputSettings
 		)
-
-		// hevc
-//		let bitrate = if size.width * size.height > 1920 * 1080 {
-//			15 * 1000 * 1000
-//		} else {
-//			8 * 1000 * 1000
-//		}
-//		videoInput = AVAssetWriterInput(
-//			mediaType: .video,
-//			outputSettings: [
-//				AVVideoCodecKey: AVVideoCodecType.hevc,
-//				AVVideoWidthKey: size.width,
-//				AVVideoHeightKey: size.height,
-//
-//				AVVideoCompressionPropertiesKey: [
-//					kVTCompressionPropertyKey_AverageBitRate: bitrate,
-//					kVTCompressionPropertyKey_ProfileLevel: kVTProfileLevel_HEVC_Main_AutoLevel,
-//					//					kVTCompressionPropertyKey_TargetQualityForAlpha: 0.5, // also set AVVideoCodecKey to hevcWithAlpha and fileType to mov
-//				],
-//			]
-//		)
-
-		// prores
-//		videoInput = AVAssetWriterInput(
-//			mediaType: .video,
-//			outputSettings: [
-//				AVVideoCodecKey: AVVideoCodecType.proRes422, // proRes4444 for alpha
-//				AVVideoWidthKey: size.width,
-//				AVVideoHeightKey: size.height,
-//			]
-//		)
 
 		try super.init(startTime: startTime, name: name, type: .mov)
 

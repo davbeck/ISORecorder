@@ -132,13 +132,9 @@ final class RecordingManager: RecordingManagerProtocol {
 	func trackCapture() {
 		withObservationTracking {
 			if self.isActive {
-				print("trackCapture isActive:", self.isActive)
-
 				let sources = self.sources
 				let connectionIDs = sources.map { $0.connectionType }
-				print("trackCapture connectionIDs:", connectionIDs)
 
-				print("trackCapture recorders:", recorders)
 				// stop and remove recorders no longer being tracked
 				for (sourceID, recorder) in recorders {
 					if !sources.contains(where: { $0.id == sourceID && $0.connectionType == recorder.connectionID }) {

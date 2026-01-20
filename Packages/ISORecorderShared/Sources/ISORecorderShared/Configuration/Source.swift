@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import VideoToolbox
 
 /// Represents the type of connection for a recording source
 public enum ConnectionID: Codable, Equatable, Hashable, Sendable {
@@ -30,7 +31,7 @@ public enum ConnectionID: Codable, Equatable, Hashable, Sendable {
 }
 
 /// A configured recording source with optional custom naming
-public struct Source: Codable, Identifiable, Equatable, Hashable, Sendable {
+public struct Source: Codable, Identifiable, Hashable, Sendable {
 	/// Unique identifier for this source configuration (stable across renames)
 	public let id: UUID
 
@@ -42,16 +43,24 @@ public struct Source: Codable, Identifiable, Equatable, Hashable, Sendable {
 
 	let defaultName: String
 
+	var videoEncodingConfig: VideoEncodingConfig
+	var audioEncodingConfig: AudioEncodingConfig
+
 	public init(
 		id: UUID = UUID(),
 		connectionType: ConnectionID,
 		customName: String = "",
-		defaultName: String
+		defaultName: String,
+		videoCodec: AVVideoCodecType? = nil,
+		videoEncodingConfig: VideoEncodingConfig = .init(),
+		audioEncodingConfig: AudioEncodingConfig = .init()
 	) {
 		self.id = id
 		self.connectionType = connectionType
 		self.customName = customName
 		self.defaultName = defaultName
+		self.videoEncodingConfig = videoEncodingConfig
+		self.audioEncodingConfig = audioEncodingConfig
 	}
 
 	/// Creates an NDI source configuration
@@ -77,3 +86,113 @@ public struct Source: Codable, Identifiable, Equatable, Hashable, Sendable {
 		return defaultName
 	}
 }
+
+public struct VideoEncodingConfig: Codable, Hashable, Sendable {
+	public enum Codec: Codable, Hashable, Sendable {
+		case h264
+
+		case hevc
+		case hevcWithAlpha
+
+		case proRes4444
+		case proRes422
+		case proRes422HQ
+		case proRes422LT
+		case proRes422Proxy
+		case appleProRes4444XQ
+
+		public static var `default`: Self {
+			.h264
+		}
+
+		var isProRes: Bool {
+			switch self {
+			case .h264, .hevc, .hevcWithAlpha:
+				return false
+			case .proRes4444, .proRes422, .proRes422HQ, .proRes422LT, .proRes422Proxy, .appleProRes4444XQ:
+				return true
+			}
+		}
+
+		var avCodecType: AVVideoCodecType {
+			switch self {
+			case .h264:
+				return .h264
+			case .hevc:
+				return .hevc
+			case .hevcWithAlpha:
+				return .hevcWithAlpha
+			case .proRes4444:
+				return .proRes4444
+			case .proRes422:
+				return .proRes422
+			case .proRes422HQ:
+				return .proRes422HQ
+			case .proRes422LT:
+				return .proRes422LT
+			case .proRes422Proxy:
+				return .proRes422Proxy
+			case .appleProRes4444XQ:
+				return .appleProRes4444XQ
+			}
+		}
+	}
+
+	var codec: Codec = .h264
+
+	public enum Quality: Codable, Hashable, Sendable {
+		case constantLow
+		case constantMedium
+		case constantHigh
+		case lossless
+
+		case average(bitrate: Int)
+
+		public static var `default`: Self {
+			.constantHigh
+		}
+
+		var bitrate: Int? {
+			switch self {
+			case .constantLow, .constantMedium, .constantHigh, .lossless:
+				return nil
+			case let .average(bitrate):
+				return bitrate
+			}
+		}
+	}
+
+	var quality: Quality
+
+	var maxKeyFrameInterval: Int?
+
+	// future options:
+	// kVTCompressionPropertyKey_ProfileLevel
+
+	public init(codec: Codec = .default, quality: Quality = .default, maxKeyFrameInterval: Int? = nil) {
+		self.codec = codec
+		self.quality = quality
+		self.maxKeyFrameInterval = maxKeyFrameInterval
+	}
+}
+
+public struct AudioEncodingConfig: Codable, Hashable, Sendable {
+	public enum Format: Codable, Hashable, Sendable {
+		case aac(bitrate: Int)
+		case pcm
+
+		public static var `default`: Self {
+			.aac(bitrate: 128_000)
+		}
+	}
+
+	public var format: Format
+
+	public init(
+		format: Format = .default
+	) {
+		self.format = format
+	}
+}
+
+extension AVVideoCodecType: Codable {}

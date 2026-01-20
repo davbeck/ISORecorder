@@ -13,6 +13,7 @@ public protocol VideoFrame: Sendable {
 }
 
 public protocol AudioFrame: Sendable {
+	var sampleRate: Int { get }
 	var sampleBuffer: CMSampleBuffer? { get }
 }
 

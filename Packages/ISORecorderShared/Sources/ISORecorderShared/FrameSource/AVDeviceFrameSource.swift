@@ -2,7 +2,7 @@ import AVFoundation
 
 actor AVDeviceFrameSource: FrameSource {
 	let id: ConnectionID
-	
+
 	let device: AVCaptureDevice
 
 	nonisolated let name: String
@@ -106,6 +106,17 @@ extension CMSampleBuffer: VideoFrame, AudioFrame {
 		let height = CVPixelBufferGetHeight(imageBuffer)
 
 		return CGSize(width: width, height: height)
+	}
+
+	public var sampleRate: Int {
+		if let formatDescription = self.formatDescription {
+			let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
+			if let asbd = asbd {
+				return Int(asbd.pointee.mSampleRate)
+			}
+		}
+
+		return 48000
 	}
 
 	public var sampleBuffer: CMSampleBuffer? {

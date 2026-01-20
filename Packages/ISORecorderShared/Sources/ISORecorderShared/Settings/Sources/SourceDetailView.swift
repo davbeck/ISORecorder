@@ -12,7 +12,7 @@ final class SourceDetailCoordinator {
 	init(id: Source.ID) {
 		self.id = id
 	}
-	
+
 	var defaultName: String {
 		configuration.sources[id: id]?.defaultName ?? ""
 	}
@@ -27,11 +27,44 @@ final class SourceDetailCoordinator {
 			}
 		}
 	}
+
+	var videoCodec: VideoEncodingConfig.Codec {
+		get {
+			configuration.sources[id: id]?.videoEncodingConfig.codec ?? .h264
+		}
+		set {
+			$configuration.withLock {
+				$0.sources[id: id]?.videoEncodingConfig.codec = newValue
+			}
+		}
+	}
+
+	var quality: VideoEncodingConfig.Quality {
+		get {
+			configuration.sources[id: id]?.videoEncodingConfig.quality ?? .default
+		}
+		set {
+			$configuration.withLock {
+				$0.sources[id: id]?.videoEncodingConfig.quality = newValue
+			}
+		}
+	}
+	
+	var audioFormat: AudioEncodingConfig.Format {
+		get {
+			configuration.sources[id: id]?.audioEncodingConfig.format ?? .default
+		}
+		set {
+			$configuration.withLock {
+				$0.sources[id: id]?.audioEncodingConfig.format = newValue
+			}
+		}
+	}
 }
 
 struct SourceDetailView: View {
 	var id: Source.ID
-	
+
 	var body: some View {
 		_SourceDetailView(id: id)
 			.id(id)
@@ -49,6 +82,23 @@ struct _SourceDetailView: View {
 		ScrollView {
 			Form {
 				TextField("Name", text: $coordinator.customName, prompt: Text(coordinator.defaultName))
+
+				Section("Video") {
+					VideoCodecPicker(codec: $coordinator.videoCodec)
+
+					switch coordinator.videoCodec {
+					case .h264:
+						VideoCodecQualityPicker(quality: $coordinator.quality, losslessAvailable: false)
+					case .hevc, .hevcWithAlpha:
+						VideoCodecQualityPicker(quality: $coordinator.quality, losslessAvailable: true)
+					default:
+						EmptyView()
+					}
+				}
+				
+				Section("Audio") {
+					AudioCodecPicker(format: $coordinator.audioFormat)
+				}
 
 //				Section {
 //					HStack {
