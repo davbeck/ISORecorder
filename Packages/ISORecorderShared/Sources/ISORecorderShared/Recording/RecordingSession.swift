@@ -135,15 +135,17 @@ public actor StreamSession {
 
 						let presentationTime = sampleBuffer.outputPresentationTimeStamp
 						let sampleRate = frame.sampleRate
+						let numberOfChannels = frame.numberOfChannels
 
 						let writerSession: AudioWriterSession
-						if let existing = audioWriterSession, existing.isValid(for: presentationTime), existing.sampleRate == sampleRate {
+						if let existing = audioWriterSession, existing.isValid(for: presentationTime), existing.sampleRate == sampleRate, existing.numberOfChannels == numberOfChannels {
 							writerSession = existing
 						} else {
 							writerSession = try AudioWriterSession(
 								startTime: presentationTime,
 								name: activeItem,
 								sampleRate: sampleRate,
+								numberOfChannels: numberOfChannels,
 								encodingConfig: audioEncodingConfig
 							)
 							audioWriterSession = writerSession
@@ -295,32 +297,51 @@ final class AudioWriterSession: WriterSession {
 	let audioInput: AVAssetWriterInput
 
 	let sampleRate: Int
+	let numberOfChannels: Int
 
 	init(
 		startTime: CMTime,
 		name: String,
 		sampleRate: Int,
+		numberOfChannels: Int,
 		encodingConfig: AudioEncodingConfig
 	) throws {
 		self.sampleRate = sampleRate
+		self.numberOfChannels = numberOfChannels
 
 		var outputSettings: [String: Any] = [:]
+
+		let outputNumberOfChannels: Int
 
 		switch encodingConfig.format {
 		case let .aac(bitrate: bitrate):
 			outputSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
 			outputSettings[AVEncoderBitRateKey] = bitrate
+
+			// if this is greater than 2 we must add AVChannelLayoutKey
+			outputNumberOfChannels = min(numberOfChannels, 2) // limit to stereo
 		case .pcm:
-			// TODO: make this work
 			outputSettings[AVFormatIDKey] = kAudioFormatLinearPCM
-			//			outputSettings[AVLinearPCMBitDepthKey] =
-			//			outputSettings[AVLinearPCMIsBigEndianKey] =
-			//			outputSettings[AVLinearPCMIsFloatKey] =
-			//			outputSettings[AVLinearPCMIsNonInterleaved] =
+			outputSettings[AVLinearPCMBitDepthKey] = 24
+			outputSettings[AVLinearPCMIsBigEndianKey] = false
+			outputSettings[AVLinearPCMIsFloatKey] = false
+			outputSettings[AVLinearPCMIsNonInterleaved] = false
+
+			outputNumberOfChannels = numberOfChannels
+
+			// Channel layout is required for more than 2 channels
+			if outputNumberOfChannels > 2 {
+				var channelLayout = AudioChannelLayout()
+				channelLayout.mChannelLayoutTag = kAudioChannelLayoutTag_DiscreteInOrder | UInt32(outputNumberOfChannels)
+				channelLayout.mChannelBitmap = []
+				channelLayout.mNumberChannelDescriptions = 0
+				let layoutData = Data(bytes: &channelLayout, count: MemoryLayout<AudioChannelLayout>.size)
+				outputSettings[AVChannelLayoutKey] = layoutData
+			}
 		}
 
 		outputSettings[AVSampleRateKey] = sampleRate
-		outputSettings[AVNumberOfChannelsKey] = 1 // if this is greater than 2 we must add AVChannelLayoutKey
+		outputSettings[AVNumberOfChannelsKey] = outputNumberOfChannels
 
 		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: outputSettings)
 

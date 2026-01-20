@@ -114,7 +114,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-ndi.git",
       "state" : {
-        "revision" : "d28b0fe4664aac80f3ae9700fa3d73909b53a387"
+        "revision" : "4b22d278a29162d289bef964cc1dbaacf4a39a1d"
       }
     },
     {

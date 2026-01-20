@@ -14,6 +14,7 @@ public protocol VideoFrame: Sendable {
 
 public protocol AudioFrame: Sendable {
 	var sampleRate: Int { get }
+	var numberOfChannels: Int { get }
 	var sampleBuffer: CMSampleBuffer? { get }
 }
 

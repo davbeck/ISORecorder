@@ -119,6 +119,17 @@ extension CMSampleBuffer: VideoFrame, AudioFrame {
 		return 48000
 	}
 
+	public var numberOfChannels: Int {
+		if let formatDescription = self.formatDescription {
+			let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
+			if let asbd = asbd {
+				return Int(asbd.pointee.mChannelsPerFrame)
+			}
+		}
+
+		return 1
+	}
+
 	public var sampleBuffer: CMSampleBuffer? {
 		self
 	}

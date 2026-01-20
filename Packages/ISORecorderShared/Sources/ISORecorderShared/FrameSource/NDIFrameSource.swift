@@ -56,7 +56,7 @@ extension NDIReceivedVideoFrame: VideoFrame {
 extension NDIReceivedAudioFrame: AudioFrame {
 	public var sampleBuffer: CMSampleBuffer? {
 		do {
-			return try self.sampleBuffer(in: nil)
+			return try self.sampleBuffer(in: nil, interleaved: true)
 		} catch {
 			log.error("Failed to create audio sample buffer from NDI frame: \(error)")
 			return nil
