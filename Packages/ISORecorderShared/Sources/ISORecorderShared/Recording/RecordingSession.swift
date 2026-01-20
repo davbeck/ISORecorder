@@ -158,7 +158,7 @@ public actor StreamSession {
 						lastAudioTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
 
 						if recordingDurationEnabled {
-							self.info.audioInfo?.lastTime = lastAudioTime
+							await self.info.updateAudio(at: lastAudioTime)
 						}
 					} catch {
 						log.error(error)
@@ -200,7 +200,7 @@ public actor StreamSession {
 						lastVideoTime = presentationTime
 
 						if recordingDurationEnabled {
-							self.info.videoInfo?.lastTime = lastVideoTime
+							await self.info.updateVideo(at: lastVideoTime)
 						}
 					} catch {
 						log.error(error)

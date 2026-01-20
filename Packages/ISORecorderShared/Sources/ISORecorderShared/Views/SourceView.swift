@@ -38,7 +38,7 @@ struct SourceView: View {
 					.font(.headline)
 
 				if recordingDurationEnabled {
-					RecorderInfoView(info: source.recorder?.info.videoInfo)
+					RecorderInfoView(duration: source.recorder?.info.duration)
 				}
 			}
 			.padding(.horizontal)
@@ -75,16 +75,12 @@ struct SourceView: View {
 }
 
 struct RecorderInfoView: View {
-	var info: StreamSessionWriterInfo?
-
-	var duration: Duration {
-		info?.duration ?? .zero
-	}
+	var duration: Duration?
 
 	var body: some View {
-		Text(duration.formatted(Duration.TimeFormatStyle(pattern: .hourMinuteSecond)))
+		Text((duration ?? .zero).formatted(Duration.TimeFormatStyle(pattern: .hourMinuteSecond)))
 			.font(.largeTitle)
-			.foregroundStyle(info == nil ? .tertiary : .primary)
+			.foregroundStyle(duration == nil ? .tertiary : .primary)
 	}
 }
 

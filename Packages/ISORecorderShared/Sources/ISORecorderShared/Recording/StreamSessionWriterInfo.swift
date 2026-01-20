@@ -1,58 +1,16 @@
+import Algorithms
 import CoreMedia
 import Foundation
 import Observation
 import Synchronization
 
-final class StreamSessionInfo: Observable, Sendable {
-	// MARK: - Observation
-
-	private let _$observationRegistrar = Observation.ObservationRegistrar()
-
-	nonisolated func access<T>(
-		keyPath: KeyPath<StreamSessionInfo, T>
-	) {
-		_$observationRegistrar.access(self, keyPath: keyPath)
-	}
-
-	nonisolated func withMutation<Value, Output>(
-		keyPath: KeyPath<StreamSessionInfo, Value>,
-		_ mutation: () throws -> Output
-	) rethrows -> Output {
-		try _$observationRegistrar.withMutation(of: self, keyPath: keyPath, mutation)
-	}
-
+@MainActor
+@Observable
+final class StreamSessionInfo {
 	// MARK: - Storage
 
-	private struct Storage {
-		var videoInfo: StreamSessionWriterInfo?
-		var audioInfo: StreamSessionWriterInfo?
-	}
-
-	private let storage = Mutex<Storage>(.init())
-
-	var videoInfo: StreamSessionWriterInfo? {
-		get {
-			_$observationRegistrar.access(self, keyPath: \.videoInfo)
-			return storage.withLock { $0.videoInfo }
-		}
-		set {
-			_$observationRegistrar.withMutation(of: self, keyPath: \.videoInfo) {
-				storage.withLock { $0.videoInfo = newValue }
-			}
-		}
-	}
-
-	var audioInfo: StreamSessionWriterInfo? {
-		get {
-			_$observationRegistrar.access(self, keyPath: \.audioInfo)
-			return storage.withLock { $0.audioInfo }
-		}
-		set {
-			_$observationRegistrar.withMutation(of: self, keyPath: \.audioInfo) {
-				storage.withLock { $0.audioInfo = newValue }
-			}
-		}
-	}
+	var videoInfo: StreamSessionWriterInfo?
+	var audioInfo: StreamSessionWriterInfo?
 
 	nonisolated init() {}
 
@@ -62,10 +20,27 @@ final class StreamSessionInfo: Observable, Sendable {
 		)
 	}
 
+	func updateVideo(at presentationTime: CMTime) {
+		videoInfo?.lastTime = presentationTime
+	}
+
 	func startAudio(at presentationTime: CMTime) {
 		audioInfo = .init(
 			startTime: presentationTime
 		)
+	}
+
+	func updateAudio(at presentationTime: CMTime) {
+		audioInfo?.lastTime = presentationTime
+	}
+
+	var duration: Duration? {
+		[
+			videoInfo?.duration,
+			audioInfo?.duration,
+		]
+		.compacted()
+		.min()
 	}
 }
 

@@ -90,7 +90,6 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	var currentItemName: String = ""
 
-	@ObservationIgnored
 	private var recorders: [Source.ID: StreamSession] = [:]
 	@ObservationIgnored
 	private var connections: [ConnectionID: any FrameSource] = [:]
