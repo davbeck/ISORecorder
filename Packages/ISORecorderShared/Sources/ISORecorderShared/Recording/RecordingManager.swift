@@ -36,6 +36,9 @@ final class RecordingManager: RecordingManagerProtocol {
 	@ObservationIgnored
 	@Dependency(\.proPresenter) private var proPresenter
 
+	@ObservationIgnored
+	@Dependency(\.frameSource) private var frameSource
+
 	private var isProPresenterActive: Bool? {
 		didSet {
 			guard isProPresenterActive != oldValue else { return }
@@ -105,7 +108,7 @@ final class RecordingManager: RecordingManagerProtocol {
 			if let frameSource = connections[source.connectionType] {
 				return SourceManager(config: source, frameSource: frameSource, recorder: recorder)
 			} else {
-				guard let frameSource = self.createFrameSource(for: source) else { return nil }
+				guard let frameSource = self.frameSource.create(for: source) else { return nil }
 				connections[source.connectionType] = frameSource
 
 				return SourceManager(config: source, frameSource: frameSource, recorder: recorder)
@@ -113,19 +116,6 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 
 		return sources
-	}
-
-	private func createFrameSource(for source: Source) -> (any FrameSource)? {
-		switch source.connectionType {
-		case let .ndi(name):
-			return NDIFrameSource(
-				player: NDIPlayer.player(for: name)
-			)
-		case .videoDevice, .audioDevice:
-			return AVDeviceFrameSource(
-				source: source
-			)
-		}
 	}
 
 	func trackCapture() {

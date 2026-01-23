@@ -1,5 +1,5 @@
 {
-  "originHash" : "146254a3e0d473df8b3e9a16283c03808877756df96fab9c8701a7aaa8840ce6",
+  "originHash" : "81be9cdf3041f59ebcaaedfdf5e094f30a1c46b410f66719e22232c9b750e415",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -87,8 +87,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-dependencies.git",
       "state" : {
-        "revision" : "a10f9feeb214bc72b5337b6ef6d5a029360db4cc",
-        "version" : "1.10.0"
+        "revision" : "411297072220a96f1501211afebd3715316907d2",
+        "version" : "1.10.1"
       }
     },
     {

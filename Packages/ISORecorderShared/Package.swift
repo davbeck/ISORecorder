@@ -14,6 +14,7 @@ let package = Package(
 	],
 	dependencies: [
 		.package(url: "https://github.com/SFSafeSymbols/SFSafeSymbols.git", from: "7.0.0"),
+		.package(url: "https://github.com/pointfreeco/swift-dependencies.git", from: "1.10.1"),
 		.package(url: "https://github.com/pointfreeco/swift-sharing.git", from: "2.2.0"),
 		.package(url: "https://github.com/helje5/NWHTTPProtocol.git", from: "0.1.0"),
 		.package(url: "https://github.com/apple/swift-algorithms.git", from: "1.2.1"),
@@ -29,6 +30,7 @@ let package = Package(
 			dependencies: [
 				.product(name: "SFSafeSymbols", package: "sfsafesymbols"),
 				.product(name: "Sharing", package: "swift-sharing"),
+				.product(name: "Dependencies", package: "swift-dependencies"),
 				.product(name: "NWHTTPServer", package: "nwhttpprotocol"),
 				.product(name: "Algorithms", package: "swift-algorithms"),
 
@@ -44,7 +46,10 @@ let package = Package(
 		),
 		.testTarget(
 			name: "ISORecorderSharedTests",
-			dependencies: ["ISORecorderShared"]
+			dependencies: [
+				"ISORecorderShared",
+				.product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+			]
 		),
 	]
 )
