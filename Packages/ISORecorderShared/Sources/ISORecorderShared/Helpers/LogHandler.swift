@@ -1,28 +1,14 @@
+import Dependencies
 import Foundation
 import OSLog
 import Sentry
 
-private let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "app")
-
-private let logURL = URL.configDirectory
-	.appending(components: "logs", Date.now.formatted(.iso8601.year().month().day()))
-	.appendingPathExtension("log")
-
 struct LogHandler {
-	let fileHandle: FileHandle?
+	let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "app")
+	let fileLogHandler: FileLogHandler?
 
-	init() {
-		try? FileManager.default.createDirectory(
-			at: logURL.deletingLastPathComponent(),
-			withIntermediateDirectories: true
-		)
-
-		if !FileManager.default.fileExists(atPath: logURL.path()) {
-			FileManager.default.createFile(atPath: logURL.path(), contents: nil)
-		}
-
-		fileHandle = try? FileHandle(forWritingTo: logURL)
-		fileHandle?.seekToEndOfFile()
+	init(fileLogHandler: FileLogHandler? = FileLogHandler()) {
+		self.fileLogHandler = fileLogHandler
 	}
 
 	enum Level: String {
@@ -62,12 +48,9 @@ struct LogHandler {
 	}
 
 	private func file(_ message: String, level: Level) {
-		try? fileHandle?.write(contentsOf: Data(Date.now.formatted(.iso8601).utf8))
-		try? fileHandle?.write(contentsOf: Data(" ".utf8))
-		try? fileHandle?.write(contentsOf: Data(level.rawValue.utf8))
-		try? fileHandle?.write(contentsOf: Data(": ".utf8))
-		try? fileHandle?.write(contentsOf: Data(message.utf8))
-		try? fileHandle?.write(contentsOf: Data("\n".utf8))
+		Task {
+			try await fileLogHandler?.log(message, level: level)
+		}
 	}
 
 	func log(_ message: String, level: Level) {
@@ -118,6 +101,58 @@ struct LogHandler {
 				scope.addBreadcrumb(crumb)
 			}
 		}
+	}
+}
+
+actor FileLogHandler {
+	@Dependency(\.date) var date
+	@Dependency(\.calendar) var calendar
+
+	let configDirectory: URL
+
+	private var current: (
+		fileHandle: FileHandle,
+		nextFileStartsAt: Date
+	)?
+
+	init(configDirectory: URL = URL.configDirectory) {
+		self.configDirectory = configDirectory
+	}
+
+	func log(_ message: String, level: LogHandler.Level) throws {
+		let fileHandle: FileHandle
+		if let current, current.nextFileStartsAt > date.now {
+			fileHandle = current.fileHandle
+		} else {
+			let now = date.now
+
+			let style = Date.ISO8601FormatStyle(timeZone: calendar.timeZone)
+				.year().month().day()
+			let logURL = configDirectory
+				.appending(components: "logs", now.formatted(style))
+				.appendingPathExtension("log")
+
+			try? FileManager.default.createDirectory(
+				at: logURL.deletingLastPathComponent(),
+				withIntermediateDirectories: true
+			)
+
+			if !FileManager.default.fileExists(atPath: logURL.path()) {
+				FileManager.default.createFile(atPath: logURL.path(), contents: nil)
+			}
+
+			fileHandle = try FileHandle(forWritingTo: logURL)
+			fileHandle.seekToEndOfFile()
+
+			let tomorrow = calendar.date(byAdding: .init(day: 1), to: now) ?? (now + 24 * 60 * 60)
+			let nextStart = calendar.startOfDay(for: tomorrow)
+
+			self.current = (fileHandle, nextStart)
+		}
+
+		let entry = "\(date.now.formatted(.iso8601)) \(level.rawValue): \(message)\n"
+
+		try fileHandle.write(contentsOf: Data(entry.utf8))
 	}
 }
 

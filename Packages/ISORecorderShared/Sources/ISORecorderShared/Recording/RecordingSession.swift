@@ -1,6 +1,7 @@
 // import AsyncAlgorithms
 import AVFoundation
 import CoreImage
+import Dependencies
 import IssueReporting
 import Metal
 import NDI
@@ -235,19 +236,20 @@ class WriterSession {
 		name: String,
 		type: AVFileType
 	) throws {
+		@Dependency(\.date) var date
 		@Shared(.configuration) var configuration
 
 		self.startTime = startTime
 		self.name = name
 
-		let date = Date.now.formatted(
+		let startDate = date.now.formatted(
 			Date.ISO8601FormatStyle(
 				dateSeparator: .dash,
 				timeZone: .autoupdatingCurrent
 			)
 			.year().month().day()
 		)
-		let time = Date.now.formatted(
+		let time = date.now.formatted(
 			Date.ISO8601FormatStyle(
 				dateSeparator: .dash,
 				timeZone: .autoupdatingCurrent
@@ -262,7 +264,7 @@ class WriterSession {
 			section = "\(time) \(name)"
 		}
 		let url = configuration.recordingDirectory
-			.appending(component: date)
+			.appending(component: startDate)
 			.appending(component: section)
 			.appendingPathExtension(for: UTType(type.rawValue) ?? .quickTimeMovie)
 
