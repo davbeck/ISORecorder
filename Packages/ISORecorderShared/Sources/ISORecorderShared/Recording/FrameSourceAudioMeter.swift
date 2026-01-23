@@ -73,7 +73,7 @@ private nonisolated func toDBFS(_ rms: Float) -> Float {
 
 private nonisolated func computeChannelLevelsDB(from sampleBuffer: CMSampleBuffer) -> [Float] {
 	guard let formatDesc = CMSampleBufferGetFormatDescription(sampleBuffer),
-		  let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)
+	      let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(formatDesc)
 	else {
 		return []
 	}
@@ -243,7 +243,7 @@ extension FrameSourceAudioMeter {
 					(time, level + 4),
 				],
 			]
-				.prefix(channels)
+			.prefix(channels)
 		)
 
 		return meter

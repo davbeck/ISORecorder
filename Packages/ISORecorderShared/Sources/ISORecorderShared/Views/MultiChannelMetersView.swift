@@ -86,32 +86,32 @@ extension Range where Bound: BinaryFloatingPoint {
 	}
 }
 
- #Preview("Very Low") {
-	 _MultiChannelMetersView(meter: .preview(level: -50))
+#Preview("Very Low") {
+	_MultiChannelMetersView(meter: .preview(level: -50))
 		.frame(width: 300)
 		.padding()
- }
+}
 
- #Preview("Low") {
-	 _MultiChannelMetersView(meter: .preview(level: -27))
+#Preview("Low") {
+	_MultiChannelMetersView(meter: .preview(level: -27))
 		.frame(width: 300)
 		.padding()
- }
+}
 
- #Preview("Medium") {
-	 _MultiChannelMetersView(meter: .preview(level: -13))
+#Preview("Medium") {
+	_MultiChannelMetersView(meter: .preview(level: -13))
 		.frame(width: 300)
 		.padding()
- }
+}
 
- #Preview("High") {
-	 _MultiChannelMetersView(meter: .preview(level: -6))
+#Preview("High") {
+	_MultiChannelMetersView(meter: .preview(level: -6))
 		.frame(width: 300)
 		.padding()
- }
+}
 
- #Preview("Peak") {
-	 _MultiChannelMetersView(meter: .preview(level: 0))
+#Preview("Peak") {
+	_MultiChannelMetersView(meter: .preview(level: 0))
 		.frame(width: 300)
 		.padding()
- }
+}

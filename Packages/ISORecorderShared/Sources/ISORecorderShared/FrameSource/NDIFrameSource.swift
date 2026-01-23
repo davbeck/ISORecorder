@@ -3,7 +3,7 @@ import NDI
 
 struct NDIFrameSource: FrameSource {
 	@Feature(.ndiAudio) var ndiAudioEnabled
-	
+
 	let id: ConnectionID
 	let player: NDIPlayer
 

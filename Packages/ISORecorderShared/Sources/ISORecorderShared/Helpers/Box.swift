@@ -1,10 +1,3 @@
-//
-//  SwiftUIView.swift
-//  ISORecorderShared
-//
-//  Created by David Beck on 1/10/26.
-//
-
 import SwiftUI
 
 /// A SwiftUI wrapper around `NSBox`.
@@ -26,7 +19,7 @@ private struct BoxContent<Content>: NSViewRepresentable where Content: View {
 	init(@ViewBuilder content: () -> Content) {
 		self.content = content()
 	}
-	
+
 	func makeCoordinator() -> Coordinator {
 		Coordinator()
 	}
@@ -41,16 +34,16 @@ private struct BoxContent<Content>: NSViewRepresentable where Content: View {
 		contentView.layer?.cornerRadius = 4
 		contentView.layer?.masksToBounds = true
 		box.contentView = contentView
-		
+
 		context.coordinator.contentView = contentView
-		
+
 		return box
 	}
-	
+
 	func updateNSView(_ box: NSBox, context: Context) {
 		context.coordinator.contentView?.rootView = content
 	}
-	
+
 	final class Coordinator {
 		var contentView: NSHostingView<Content>?
 	}

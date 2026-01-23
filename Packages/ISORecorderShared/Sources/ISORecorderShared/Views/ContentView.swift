@@ -51,11 +51,11 @@ public struct ContentView: View {
 			.imageScale(.large)
 
 			Divider()
-			
+
 			CurrentSectionBar()
 
 			Divider()
-			
+
 			Spacer()
 
 			VStack(alignment: .trailing) {

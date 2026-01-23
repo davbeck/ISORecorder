@@ -1,5 +1,5 @@
-import SwiftUI
 import SFSafeSymbols
+import SwiftUI
 
 public struct SettingsView: View {
 	public init() {}
@@ -20,7 +20,7 @@ public struct SettingsView: View {
 				.tabItem {
 					Label("ProPresenter", systemSymbol: .insetFilledRectangleAndPersonFilled)
 				}
-			
+
 			FeaturesSettingsView()
 				.tabItem {
 					Label("Feature Flags", systemSymbol: .flagAndFlagFilledCrossed)

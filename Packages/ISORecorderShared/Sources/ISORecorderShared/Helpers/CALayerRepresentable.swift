@@ -261,7 +261,7 @@ struct CALayerHost<Representable: CALayerRepresentable>: NSViewRepresentable {
 		representable.makeCoordinator()
 	}
 
-	public class LayerHostView: NSView {
+	class LayerHostView: NSView {
 		var representable: Representable
 		var context: Representable.Context
 
@@ -300,15 +300,15 @@ struct CALayerHost<Representable: CALayerRepresentable>: NSViewRepresentable {
 			Representable.dismantleCALayer(representedLayer, coordinator: coordinator)
 		}
 
-		override public var wantsUpdateLayer: Bool {
+		override var wantsUpdateLayer: Bool {
 			true
 		}
 
-		override public func makeBackingLayer() -> CALayer {
+		override func makeBackingLayer() -> CALayer {
 			representedLayer
 		}
 
-		override public func updateLayer() {
+		override func updateLayer() {
 			representable.updateCALayer(representedLayer, context: context)
 		}
 	}

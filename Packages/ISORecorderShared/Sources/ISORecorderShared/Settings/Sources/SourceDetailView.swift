@@ -49,7 +49,7 @@ final class SourceDetailCoordinator {
 			}
 		}
 	}
-	
+
 	var audioFormat: AudioEncodingConfig.Format {
 		get {
 			configuration.sources[id: id]?.audioEncodingConfig.format ?? .default
@@ -95,7 +95,7 @@ struct _SourceDetailView: View {
 						EmptyView()
 					}
 				}
-				
+
 				Section("Audio") {
 					AudioCodecPicker(format: $coordinator.audioFormat)
 				}

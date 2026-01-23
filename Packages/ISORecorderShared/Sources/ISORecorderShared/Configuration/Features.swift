@@ -23,7 +23,7 @@ public struct Feature: DynamicProperty, Sendable {
 	public init(_ featureFlag: FeatureFlag) {
 		self._wrappedValue = Shared(.feature(featureFlag))
 	}
-	
+
 	@MainActor
 	public var projectedValue: Binding<Bool> {
 		Binding($wrappedValue)

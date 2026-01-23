@@ -36,19 +36,19 @@ struct AVSampleBufferView: CALayerRepresentable {
 			guard layer != self.layer || frameSource.id != self.frameSource?.id else {
 				return
 			}
-			
+
 			self.layer = layer
 			self.frameSource = frameSource
 			self.isTimebaseSynchronized = false
 
 			// Reset the display layer when switching sources/layers
 			layer.sampleBufferRenderer.flush()
-			
+
 			// Log any existing errors
 			if let error = layer.sampleBufferRenderer.error {
 				log.error("AVSampleBufferDisplayLayer error", error)
 			}
-			
+
 			// Create a control timebase for the layer
 			if self.controlTimebase == nil {
 				var timebase: CMTimebase?
@@ -57,14 +57,14 @@ struct AVSampleBufferView: CALayerRepresentable {
 					sourceClock: CMClockGetHostTimeClock(),
 					timebaseOut: &timebase
 				)
-				
+
 				if status == noErr {
 					self.controlTimebase = timebase
 				} else {
 					log.error("Failed to create control timebase with status: \(status)")
 				}
 			}
-			
+
 			// Set the timebase on the layer, but don't start it yet
 			// We'll synchronize it with the first frame's PTS
 			if let timebase = self.controlTimebase {
@@ -78,21 +78,21 @@ struct AVSampleBufferView: CALayerRepresentable {
 					case .audio:
 						continue
 					case let .video(frame):
-						guard let sampleBuffer = frame.sampleBuffer else { 
-							continue 
+						guard let sampleBuffer = frame.sampleBuffer else {
+							continue
 						}
-						
+
 						let pts = frame.presentationTime
-						
+
 						// Synchronize the timebase with the first frame's presentation time
 						if !self.isTimebaseSynchronized, let timebase = self.controlTimebase {
 							CMTimebaseSetTime(timebase, time: pts)
 							CMTimebaseSetRate(timebase, rate: 1.0)
 							self.isTimebaseSynchronized = true
 						}
-						
+
 						layer.sampleBufferRenderer.enqueue(sampleBuffer)
-						
+
 						// Check for errors after enqueueing
 						if let error = layer.sampleBufferRenderer.error {
 							log.error("AVSampleBufferDisplayLayer enqueue error", error)

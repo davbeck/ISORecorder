@@ -1,6 +1,6 @@
+import Foundation
 import OSLog
 import Sentry
-import Foundation
 
 private let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "app")
 
@@ -83,11 +83,11 @@ struct LogHandler {
 			self.log(message, level: .debug)
 		#endif
 	}
-	
+
 	func info(_ message: String) {
 		self.log(message, level: .info)
 	}
-	
+
 	func warning(_ message: String) {
 		self.log(message, level: .warning)
 	}
