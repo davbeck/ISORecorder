@@ -185,8 +185,7 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	func trackProPresenterItem() {
 		let activeItem = withObservationTracking {
-			self.proPresenterClient?.presentationCurrent?.presentation?.id.name ??
-				self.proPresenterClient?.activePlaylist?.presentation?.item?.name
+			proPresenterClient?.currentItemName
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {

@@ -18,8 +18,10 @@ let package = Package(
 		.package(url: "https://github.com/pointfreeco/swift-sharing.git", from: "2.2.0"),
 		.package(url: "https://github.com/helje5/NWHTTPProtocol.git", from: "0.1.0"),
 		.package(url: "https://github.com/apple/swift-algorithms.git", from: "1.2.1"),
+		.package(url: "https://github.com/getsentry/sentry-cocoa.git", from: "8.50.0"),
 
-		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "477b8a3416dd13f3d280c06e50040ee9d269778a"),
+		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "de4d3c382c1d1a10e39656913cd00b4a52047f57"),
+//		.package(path: "../../../swift-propresenter"),
 
 		.package(url: "https://github.com/davbeck/swift-ndi.git", revision: "4b22d278a29162d289bef964cc1dbaacf4a39a1d"),
 //		.package(path: "../../../swift-ndi"),
@@ -33,6 +35,7 @@ let package = Package(
 				.product(name: "Dependencies", package: "swift-dependencies"),
 				.product(name: "NWHTTPServer", package: "nwhttpprotocol"),
 				.product(name: "Algorithms", package: "swift-algorithms"),
+				.product(name: "Sentry", package: "sentry-cocoa"),
 
 				.product(name: "ProPresenter", package: "swift-propresenter"),
 				.product(name: "NDI", package: "swift-ndi"),

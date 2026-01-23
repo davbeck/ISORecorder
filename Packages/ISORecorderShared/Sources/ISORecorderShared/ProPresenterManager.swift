@@ -5,29 +5,88 @@ import Observation
 import ProPresenter
 import Sharing
 
-struct ProPresenterDependency: DependencyKey {
-	var getClient: @MainActor () -> ProPresenterClient?
+/// A struct wrapper around ProPresenterClient that exposes its functionality through closures
+public struct ProPresenterClient: Sendable {
+	typealias WatchStatus = ProPresenter.ProPresenterClient.WatchStatus
+
+	public nonisolated static let defaultPort = ProPresenter.ProPresenterClient.defaultPort
+
+	public nonisolated static let defaultHost = ProPresenter.ProPresenterClient.defaultHost
+
+	var baseURL: URL
+
+	var getWatchStatus: @MainActor @Sendable () -> ProPresenterClient.WatchStatus
+	var getCaptureStatus: @MainActor @Sendable () -> CaptureStatus?
+	var getCurrentItemName: @MainActor @Sendable () -> String?
+
+	init(
+		baseURL: URL,
+		watchStatus: @escaping @MainActor @Sendable () -> WatchStatus = unimplemented("watchStatus", placeholder: .waiting),
+		captureStatus: @escaping @MainActor @Sendable () -> CaptureStatus? = unimplemented("captureStatus", placeholder: nil),
+		currentItemName: @escaping @MainActor @Sendable () -> String? = unimplemented("currentItemName", placeholder: nil)
+	) {
+		self.baseURL = baseURL
+		self.getWatchStatus = watchStatus
+		self.getCaptureStatus = captureStatus
+		self.getCurrentItemName = currentItemName
+	}
+
+	/// Creates a wrapper backed by a real ProPresenterClient
+	@MainActor
+	init(client: ProPresenter.ProPresenterClient) {
+		self.baseURL = client.baseURL
+		self.getWatchStatus = { client.watchStatus }
+		self.getCaptureStatus = { client.captureStatus }
+		self.getCurrentItemName = {
+			client.presentationCurrent?.presentation?.id.name ??
+				client.activePlaylist?.presentation?.item?.name
+		}
+	}
+
+	@MainActor
+	var watchStatus: WatchStatus {
+		getWatchStatus()
+	}
+
+	@MainActor
+	var captureStatus: CaptureStatus? {
+		getCaptureStatus()
+	}
+
+	@MainActor
+	var currentItemName: String? {
+		getCurrentItemName()
+	}
+}
+
+struct ProPresenterDependency: Sendable {
+	var getClient: @MainActor @Sendable () -> ProPresenterClient?
+
+	init(
+		client: @escaping @MainActor @Sendable () -> ProPresenterClient? = unimplemented("client", placeholder: nil)
+	) {
+		self.getClient = client
+	}
 
 	@MainActor
 	var client: ProPresenterClient? {
 		getClient()
 	}
+}
 
-	init(
-		getClient: @escaping @MainActor () -> ProPresenterClient? = unimplemented(placeholder: nil)
-	) {
-		self.getClient = getClient
-	}
-
+extension ProPresenterDependency: DependencyKey {
 	static var liveValue: ProPresenterDependency {
 		@Shared(.configuration) var configuration
 
-		var _proPresenterClient: ProPresenterClient?
+		var _proPresenterClient: ProPresenter.ProPresenterClient?
 		var proPresenterClientTask: Task<Void, Never>?
 
-		return .init(getClient: {
+		return .init(client: {
 			if _proPresenterClient?.baseURL == configuration.proPresenter.url {
-				return _proPresenterClient
+				if let client = _proPresenterClient {
+					return ProPresenterClient(client: client)
+				}
+				return nil
 			}
 
 			guard let baseURL = configuration.proPresenter.url else {
@@ -36,23 +95,23 @@ struct ProPresenterDependency: DependencyKey {
 				return nil
 			}
 
-			let client = ProPresenterClient(baseURL: baseURL)
+			let client = ProPresenter.ProPresenterClient(baseURL: baseURL)
 			_proPresenterClient = client
 
 			proPresenterClientTask = Task {
 				await client.watchUpdates()
 			}
 
-			return client
+			return ProPresenterClient(client: client)
 		})
 	}
 
 	static var testValue: ProPresenterDependency {
-		return .init()
+		.init()
 	}
 
 	static var previewValue: ProPresenterDependency {
-		return .init(getClient: { nil })
+		.init(client: { nil })
 	}
 }
 

@@ -1,5 +1,6 @@
 import Dependencies
 import Foundation
+import ProPresenter
 import Sharing
 import Testing
 @testable import ISORecorderShared
@@ -331,6 +332,197 @@ struct RecordingManagerTests {
 
 			// Should not have any recorders
 			#expect(manager.sources.first?.recorder == nil)
+		}
+	}
+
+	// MARK: - ProPresenter Integration
+
+	@Test
+	func trackIsActiveSetsActiveWhenCaptureStatusIsActive() {
+		$configuration.withLock {
+			$0.proPresenter.startAndStopOnCapture = true
+		}
+
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.captureStatus = CaptureStatus.stub(status: .active)
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) }
+			)
+		} operation: {
+			let manager = RecordingManager()
+
+			#expect(manager.isActive == false)
+
+			manager.trackIsActive()
+
+			#expect(manager.isActive == true)
+		}
+	}
+
+	@Test
+	func trackIsActiveUpdatesWhenCaptureStatusChanges() {
+		$configuration.withLock {
+			$0.proPresenter.startAndStopOnCapture = true
+		}
+
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.captureStatus = CaptureStatus.stub(status: .inactive)
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) }
+			)
+		} operation: {
+			let manager = RecordingManager()
+			manager.trackIsActive()
+
+			#expect(manager.isActive == false)
+
+			// Change capture status to active - observation should trigger update
+			mock.captureStatus = CaptureStatus.stub(status: .active)
+			RunLoop.main.run(until: Date())
+
+			#expect(manager.isActive == true)
+
+			// Change back to inactive
+			mock.captureStatus = CaptureStatus.stub(status: .inactive)
+			RunLoop.main.run(until: Date())
+
+			#expect(manager.isActive == false)
+		}
+	}
+
+	@Test
+	func trackIsActiveSetsInactiveWhenCaptureStatusIsInactive() {
+		$configuration.withLock {
+			$0.proPresenter.startAndStopOnCapture = true
+		}
+
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.captureStatus = CaptureStatus.stub(status: .inactive)
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) }
+			)
+		} operation: {
+			let manager = RecordingManager()
+			manager.isActive = true // Start active
+
+			manager.trackIsActive()
+
+			#expect(manager.isActive == false)
+		}
+	}
+
+	@Test
+	func trackIsActiveDoesNotAffectActiveWhenStartAndStopDisabled() {
+		$configuration.withLock {
+			$0.proPresenter.startAndStopOnCapture = false
+		}
+
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.captureStatus = CaptureStatus.stub(status: .active)
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) }
+			)
+		} operation: {
+			let manager = RecordingManager()
+
+			#expect(manager.isActive == false)
+
+			manager.trackIsActive()
+
+			// Should remain false since startAndStopOnCapture is disabled
+			#expect(manager.isActive == false)
+		}
+	}
+
+	@Test
+	func trackIsActiveDoesNotChangeWhenNoClient() {
+		$configuration.withLock {
+			$0.proPresenter.startAndStopOnCapture = true
+		}
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { nil }
+			)
+		} operation: {
+			let manager = RecordingManager()
+			manager.isActive = true // Start active
+
+			manager.trackIsActive()
+
+			// Should remain true since there's no client
+			#expect(manager.isActive == true)
+		}
+	}
+
+	@Test
+	func trackProPresenterItemUpdatesCurrentItemName() {
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.currentItemName = "Song Title"
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) }
+			)
+		} operation: {
+			let manager = RecordingManager()
+
+			#expect(manager.currentItemName == "")
+
+			manager.trackProPresenterItem()
+
+			#expect(manager.currentItemName == "Song Title")
+		}
+	}
+
+	@Test
+	func trackProPresenterItemUpdatesWhenItemChanges() {
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.currentItemName = "First Song"
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) }
+			)
+		} operation: {
+			let manager = RecordingManager()
+			manager.trackProPresenterItem()
+
+			#expect(manager.currentItemName == "First Song")
+
+			// Change current item - observation should trigger update
+			mock.currentItemName = "Second Song"
+			RunLoop.main.run(until: Date())
+
+			#expect(manager.currentItemName == "Second Song")
+		}
+	}
+
+	@Test
+	func trackProPresenterItemDoesNotClearNameWhenNil() {
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.currentItemName = nil
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) }
+			)
+		} operation: {
+			let manager = RecordingManager()
+			manager.currentItemName = "Previous Item"
+
+			manager.trackProPresenterItem()
+
+			// Should keep previous name when currentItemName returns nil
+			#expect(manager.currentItemName == "Previous Item")
 		}
 	}
 }

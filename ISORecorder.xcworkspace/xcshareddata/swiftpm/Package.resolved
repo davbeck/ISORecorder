@@ -1,5 +1,5 @@
 {
-  "originHash" : "81be9cdf3041f59ebcaaedfdf5e094f30a1c46b410f66719e22232c9b750e415",
+  "originHash" : "d1550bf5399e64692b8f4a104b3d649bb090d1771ab7147fa2ff3f9ec456c76c",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -140,7 +140,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-propresenter.git",
       "state" : {
-        "revision" : "477b8a3416dd13f3d280c06e50040ee9d269778a"
+        "revision" : "de4d3c382c1d1a10e39656913cd00b4a52047f57"
       }
     },
     {
