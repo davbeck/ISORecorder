@@ -70,3 +70,9 @@ swiftformat .
 ## Logging
 
 Use the global `log` singleton (LogHandler) instead of print/NSLog. Logs go to OSLog, Sentry breadcrumbs, and `~/.config/ISORecorder/logs/`.
+
+# Experimenting
+
+You can build and run the app and then start and stop recording using `PUT http://localhost:8765/recording/start` and `PUT http://localhost:8765/recording/stop`.
+
+By default recordings are saved to ~/Movies/Recordings. Then you can use `ffprobe` to examine the output.
