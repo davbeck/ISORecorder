@@ -1,8 +1,8 @@
 import Dependencies
 import Foundation
-@testable import ISORecorderShared
 import Sharing
 import Testing
+@testable import ISORecorderShared
 
 @MainActor
 @Suite("RecordingManager")
@@ -112,6 +112,225 @@ struct RecordingManagerTests {
 			let sources = manager.sources
 
 			#expect(sources.isEmpty)
+		}
+	}
+
+	// MARK: - trackCapture
+
+	@Test
+	func trackCaptureCreatesRecordersWhenActive() {
+		$configuration.withLock {
+			$0.sources = [
+				.ndi("Camera 1"),
+				.ndi("Camera 2"),
+			]
+		}
+
+		withDependencies {
+			$0.frameSource = FrameSourceFactory { source in
+				PreviewFrameSource(id: source.connectionType)
+			}
+		} operation: {
+			let manager = RecordingManager()
+			manager.trackCapture()
+
+			// Initially no recorders (isActive is false)
+			#expect(manager.sources.allSatisfy { $0.recorder == nil })
+
+			// Activate - observation should trigger update
+			manager.isActive = true
+			RunLoop.main.run(until: Date())
+
+			// Now should have recorders
+			let sources = manager.sources
+			#expect(sources.count == 2)
+			#expect(sources.allSatisfy { $0.recorder != nil })
+		}
+	}
+
+	@Test
+	func trackCaptureClearsRecordersWhenInactive() {
+		$configuration.withLock {
+			$0.sources = [
+				.ndi("Camera 1"),
+			]
+		}
+
+		withDependencies {
+			$0.frameSource = FrameSourceFactory { source in
+				PreviewFrameSource(id: source.connectionType)
+			}
+		} operation: {
+			let manager = RecordingManager()
+			manager.isActive = true
+			manager.trackCapture()
+
+			#expect(manager.sources.first?.recorder != nil)
+
+			// Deactivate - observation should trigger update
+			manager.isActive = false
+			RunLoop.main.run(until: Date())
+
+			// Recorders should be cleared
+			#expect(manager.sources.first?.recorder == nil)
+		}
+	}
+
+	@Test
+	func trackCaptureRemovesRecordersForRemovedSources() {
+		$configuration.withLock {
+			$0.sources = [
+				.ndi("Camera 1"),
+				.ndi("Camera 2"),
+			]
+		}
+
+		withDependencies {
+			$0.frameSource = FrameSourceFactory { source in
+				PreviewFrameSource(id: source.connectionType)
+			}
+		} operation: {
+			let manager = RecordingManager()
+			manager.isActive = true
+			manager.trackCapture()
+
+			#expect(manager.sources.count == 2)
+			#expect(manager.sources.allSatisfy { $0.recorder != nil })
+
+			// Remove one source - observation should trigger update
+			$configuration.withLock {
+				$0.sources = [.ndi("Camera 1")]
+			}
+			RunLoop.main.run(until: Date())
+
+			// Should only have one recorder now
+			let sources = manager.sources
+			#expect(sources.count == 1)
+			#expect(sources[0].connectionType == .ndi(name: "Camera 1"))
+			#expect(sources[0].recorder != nil)
+		}
+	}
+
+	@Test
+	func trackCaptureKeepsRecorderWhenNameChanges() {
+		let sourceID = UUID()
+		$configuration.withLock {
+			$0.sources = [
+				Source(
+					id: sourceID,
+					connectionType: .ndi(name: "Camera 1"),
+					customName: "",
+					defaultName: "Camera 1"
+				),
+			]
+		}
+
+		withDependencies {
+			$0.frameSource = FrameSourceFactory { source in
+				PreviewFrameSource(id: source.connectionType)
+			}
+		} operation: {
+			let manager = RecordingManager()
+			manager.isActive = true
+			manager.trackCapture()
+
+			// Verify initial recorder
+			let initialRecorder = manager.sources.first?.recorder
+			#expect(initialRecorder != nil)
+			#expect(manager.sources.first?.name == "Camera 1")
+
+			// Change only the custom name (connection stays the same)
+			$configuration.withLock {
+				$0.sources = [
+					Source(
+						id: sourceID,
+						connectionType: .ndi(name: "Camera 1"),
+						customName: "Main Stage Camera",
+						defaultName: "Camera 1"
+					),
+				]
+			}
+			RunLoop.main.run(until: Date())
+
+			// Name should be updated
+			#expect(manager.sources.first?.name == "Main Stage Camera")
+
+			// The recorder should be the same instance (not replaced)
+			let sameRecorder = manager.sources.first?.recorder
+			#expect(sameRecorder === initialRecorder)
+		}
+	}
+
+	@Test
+	func trackCaptureReplacesRecorderWhenConnectionChanges() {
+		let sourceID = UUID()
+		$configuration.withLock {
+			$0.sources = [
+				Source(
+					id: sourceID,
+					connectionType: .ndi(name: "Camera 1"),
+					defaultName: "Camera 1"
+				),
+			]
+		}
+
+		withDependencies {
+			$0.frameSource = FrameSourceFactory { source in
+				PreviewFrameSource(id: source.connectionType)
+			}
+		} operation: {
+			let manager = RecordingManager()
+			manager.isActive = true
+			manager.trackCapture()
+
+			// Verify initial recorder
+			let initialRecorder = manager.sources.first?.recorder
+			#expect(initialRecorder != nil)
+			#expect(manager.sources.first?.connectionType == .ndi(name: "Camera 1"))
+
+			// Change the connection (different NDI source)
+			$configuration.withLock {
+				$0.sources = [
+					Source(
+						id: sourceID,
+						connectionType: .ndi(name: "Camera 2"),
+						defaultName: "Camera 2"
+					),
+				]
+			}
+			RunLoop.main.run(until: Date())
+
+			// Should have a new recorder with the new connection
+			let newRecorder = manager.sources.first?.recorder
+			#expect(newRecorder != nil)
+			#expect(manager.sources.first?.connectionType == .ndi(name: "Camera 2"))
+
+			// The recorder should be different (old one stopped, new one created)
+			#expect(initialRecorder !== newRecorder)
+		}
+	}
+
+	@Test
+	func trackCaptureDoesNotCreateRecordersWhenInactive() {
+		$configuration.withLock {
+			$0.sources = [
+				.ndi("Camera 1"),
+			]
+		}
+
+		withDependencies {
+			$0.frameSource = FrameSourceFactory { source in
+				PreviewFrameSource(id: source.connectionType)
+			}
+		} operation: {
+			let manager = RecordingManager()
+
+			// isActive is false by default
+			#expect(manager.isActive == false)
+			manager.trackCapture()
+
+			// Should not have any recorders
+			#expect(manager.sources.first?.recorder == nil)
 		}
 	}
 }
