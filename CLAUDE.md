@@ -53,8 +53,8 @@ Note: The shared package cannot be built/tested standalone via `swift build` due
 
 ### Key Files
 
-- `Packages/ISORecorderShared/Sources/ISORecorderShared/RecordingManager.swift` - Core orchestration
-- `Packages/ISORecorderShared/Sources/ISORecorderShared/RecordingSession.swift` - Recording pipeline
+- `Packages/ISORecorderShared/Sources/ISORecorderShared/Recording/RecordingManager.swift` - Core orchestration
+- `Packages/ISORecorderShared/Sources/ISORecorderShared/Recording/RecordingSession.swift` - Recording pipeline
 - `Packages/ISORecorderShared/Sources/ISORecorderShared/Configuration/Configuration.swift` - Persistent state model
 - `ISORecorder/ISORecorderApp.swift` - App entry point
 
@@ -76,7 +76,36 @@ Note: The shared package cannot be built/tested standalone via `swift build` due
 
 Use the global `log` singleton (LogHandler) instead of print/NSLog. Logs go to OSLog, Sentry breadcrumbs, and `~/.config/ISORecorder/logs/`.
 
-# Experimenting
+## Testing
+
+Tests use Swift Testing framework with Point-Free's dependency injection:
+
+```swift
+@MainActor
+@Suite("MyTests")
+struct MyTests {
+    @Shared(.configuration) var configuration
+
+    init() {
+        // Set up test configuration
+        $configuration.withLock { $0.recordingDirectory = URL.temporaryDirectory }
+    }
+
+    @Test
+    func myTest() {
+        withDependencies {
+            $0.frameSource = FrameSourceFactory { _ in PreviewFrameSource(...) }
+            $0.proPresenter = ProPresenterDependency(client: { mock.asClient() })
+        } operation: {
+            // Test code with mocked dependencies
+        }
+    }
+}
+```
+
+For testing observation changes, use `RunLoop.main.run(until: Date())` to yield to the run loop after mutating `@Observable` mock properties.
+
+## Experimenting
 
 You can build and run the app and then start and stop recording using `PUT http://localhost:8765/recording/start` and `PUT http://localhost:8765/recording/stop`.
 
