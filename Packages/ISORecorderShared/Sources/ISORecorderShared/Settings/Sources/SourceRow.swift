@@ -39,7 +39,7 @@ struct SourceRow: View {
 		case .videoDevice:
 			Image(systemSymbol: .video)
 		case .audioDevice:
-			Image(systemSymbol: .mic)
+			Image(systemSymbol: .microphone)
 		}
 	}
 

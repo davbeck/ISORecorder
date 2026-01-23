@@ -430,11 +430,9 @@ final class VideoWriterSession: WriterSession {
 			videoCompressionProperties[kVTCompressionPropertyKey_TargetQualityForAlpha] = 0.75
 		case .proRes4444, .proRes422, .proRes422HQ, .proRes422LT, .proRes422Proxy, .appleProRes4444XQ:
 			break
-		default:
-			break
 		}
 
-		var outputSettings: [String: Any] = [
+		let outputSettings: [String: Any] = [
 			AVVideoCodecKey: codec.avCodecType,
 			AVVideoCompressionPropertiesKey: videoCompressionProperties,
 			AVVideoWidthKey: size.width,

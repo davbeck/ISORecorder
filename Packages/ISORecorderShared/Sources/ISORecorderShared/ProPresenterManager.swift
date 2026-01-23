@@ -14,7 +14,7 @@ struct ProPresenterDependency: DependencyKey {
 	}
 
 	init(
-		getClient: @escaping @MainActor () -> ProPresenterClient? = unimplemented()
+		getClient: @escaping @MainActor () -> ProPresenterClient? = unimplemented(placeholder: nil)
 	) {
 		self.getClient = getClient
 	}
@@ -31,6 +31,7 @@ struct ProPresenterDependency: DependencyKey {
 			}
 
 			guard let baseURL = configuration.proPresenter.url else {
+				proPresenterClientTask?.cancel()
 				proPresenterClientTask = nil
 				return nil
 			}

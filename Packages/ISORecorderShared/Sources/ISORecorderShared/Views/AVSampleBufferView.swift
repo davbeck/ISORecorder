@@ -45,7 +45,7 @@ struct AVSampleBufferView: CALayerRepresentable {
 			layer.sampleBufferRenderer.flush()
 			
 			// Log any existing errors
-			if let error = layer.error {
+			if let error = layer.sampleBufferRenderer.error {
 				log.error("AVSampleBufferDisplayLayer error", error)
 			}
 			
@@ -94,7 +94,7 @@ struct AVSampleBufferView: CALayerRepresentable {
 						layer.sampleBufferRenderer.enqueue(sampleBuffer)
 						
 						// Check for errors after enqueueing
-						if let error = layer.error {
+						if let error = layer.sampleBufferRenderer.error {
 							log.error("AVSampleBufferDisplayLayer enqueue error", error)
 						}
 					}

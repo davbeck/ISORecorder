@@ -195,4 +195,5 @@ public struct AudioEncodingConfig: Codable, Hashable, Sendable {
 	}
 }
 
-extension AVVideoCodecType: Codable {}
+extension AVVideoCodecType: @retroactive Decodable {}
+extension AVVideoCodecType: @retroactive Encodable {}

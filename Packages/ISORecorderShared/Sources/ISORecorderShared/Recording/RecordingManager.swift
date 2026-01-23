@@ -121,7 +121,7 @@ final class RecordingManager: RecordingManagerProtocol {
 			return NDIFrameSource(
 				player: NDIPlayer.player(for: name)
 			)
-		case let .videoDevice, .audioDevice:
+		case .videoDevice, .audioDevice:
 			return AVDeviceFrameSource(
 				source: source
 			)
@@ -132,7 +132,6 @@ final class RecordingManager: RecordingManagerProtocol {
 		withObservationTracking {
 			if self.isActive {
 				let sources = self.sources
-				let connectionIDs = sources.map { $0.connectionType }
 
 				// stop and remove recorders no longer being tracked
 				for (sourceID, recorder) in recorders {
@@ -154,7 +153,7 @@ final class RecordingManager: RecordingManagerProtocol {
 
 					if let recorder = recorders[source.id] {
 						Task {
-							try await recorder.update(
+							await recorder.update(
 								activeItem: activeItem,
 								videoEncodingConfig: source.videoEncodingConfig,
 								audioEncodingConfig: source.audioEncodingConfig
@@ -177,7 +176,7 @@ final class RecordingManager: RecordingManagerProtocol {
 				}
 			} else {
 				// stop all recorders
-				for (sourceID, recorder) in recorders {
+				for (_, recorder) in recorders {
 					Task {
 						await recorder.stop()
 					}
@@ -213,13 +212,9 @@ final class RecordingManager: RecordingManagerProtocol {
 	}
 
 	func chop() {
-		for (sourceID, recorder) in recorders {
+		for (_, recorder) in recorders {
 			Task {
-				do {
-					try await recorder.chop()
-				} catch {
-					log.error("failed to chop \(sourceID)", error)
-				}
+				await recorder.chop()
 			}
 		}
 	}
