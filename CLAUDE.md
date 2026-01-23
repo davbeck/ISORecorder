@@ -9,18 +9,23 @@ ISORecorder is a macOS application for capturing and recording multiple video/au
 ## Build Commands
 
 ```bash
-# Build main app (Xcode)
-xcodebuild build -scheme ISORecorder -project ISORecorder.xcodeproj
+# Build main app (uses workspace for proper dependency resolution)
+xcodebuild build -scheme ISORecorder -workspace ISORecorder.xcworkspace
 
-# Build shared package only
-swift build --package-path Packages/ISORecorderShared
+# Run all tests
+xcodebuild test -scheme ISORecorder -workspace ISORecorder.xcworkspace -destination 'platform=macOS'
 
-# Run package tests
-swift test --package-path Packages/ISORecorderShared
+# Run a specific test suite
+xcodebuild test -scheme ISORecorder -workspace ISORecorder.xcworkspace -destination 'platform=macOS' -only-testing:ISORecorderSharedTests/ConfigurationTests
+
+# Run a single test
+xcodebuild test -scheme ISORecorder -workspace ISORecorder.xcworkspace -destination 'platform=macOS' -only-testing:ISORecorderSharedTests/ConfigurationTests/defaultValues
 
 # Format code
 swiftformat .
 ```
+
+Note: The shared package cannot be built/tested standalone via `swift build` due to the Sentry dependency which is only available through the Xcode workspace.
 
 ## Architecture
 
@@ -61,7 +66,7 @@ swiftformat .
 
 ## Dependencies
 
-- **swift-ndi** - NDI SDK wrapper (local package at `../../../swift-ndi`)
+- **swift-ndi** - NDI SDK wrapper (requires NDI SDK installed at `/Library/NDI SDK for Apple/`)
 - **swift-propresenter** - ProPresenter client library
 - **swift-sharing** - Shared state management
 - **SFSafeSymbols** - Type-safe SF Symbols

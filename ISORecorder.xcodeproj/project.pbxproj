@@ -64,6 +64,7 @@
 		112856A22CFBC1A300D6E6BA /* libndi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libndi.dylib; path = "../../../../../Library/NDI SDK for Apple/lib/macOS/libndi.dylib"; sourceTree = "<group>"; };
 		112856A62CFBC33800D6E6BA /* libndi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libndi.dylib; path = ../../../../../usr/local/lib/libndi.dylib; sourceTree = "<group>"; };
 		113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; name = Application.Mac.NDI.Recording; path = "/Library/NDI SDK for Apple/bin/Application.Mac.NDI.Recording"; sourceTree = "<absolute>"; };
+		114ACD282F2324C300DB6369 /* ISORecorder.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = ISORecorder.xctestplan; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -118,6 +119,7 @@
 		112856472CFB686800D6E6BA = {
 			isa = PBXGroup;
 			children = (
+				114ACD282F2324C300DB6369 /* ISORecorder.xctestplan */,
 				113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */,
 				112856522CFB686800D6E6BA /* ISORecorder */,
 				112856642CFB686A00D6E6BA /* ISORecorderTests */,
