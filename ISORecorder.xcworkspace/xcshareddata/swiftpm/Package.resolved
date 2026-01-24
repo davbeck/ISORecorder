@@ -1,5 +1,5 @@
 {
-  "originHash" : "d1550bf5399e64692b8f4a104b3d649bb090d1771ab7147fa2ff3f9ec456c76c",
+  "originHash" : "32cd345b5c9c9d402bff4da865ca1bc1d1e8df32a414bf39dda9f7d1302f0d3c",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -153,12 +153,30 @@
       }
     },
     {
+      "identity" : "swift-subprocess",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-subprocess.git",
+      "state" : {
+        "revision" : "ba5888ad7758cbcbe7abebac37860b1652af2d9c",
+        "version" : "0.3.0"
+      }
+    },
+    {
       "identity" : "swift-syntax",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/swiftlang/swift-syntax",
       "state" : {
         "revision" : "4799286537280063c85a32f09884cfbca301b1a1",
         "version" : "602.0.0"
+      }
+    },
+    {
+      "identity" : "swift-system",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-system",
+      "state" : {
+        "revision" : "7c6ad0fc39d0763e0b699210e4124afd5041c5df",
+        "version" : "1.6.4"
       }
     },
     {

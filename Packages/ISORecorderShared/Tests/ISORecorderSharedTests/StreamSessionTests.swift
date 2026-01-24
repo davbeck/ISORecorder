@@ -9,7 +9,7 @@ import Testing
 @Suite(
 	"StreamSession",
 	.serialized,
-	.timeLimit(.minutes(5))
+	.timeLimit(.minutes(2))
 )
 struct StreamSessionTests {
 	@Shared(.configuration) var configuration
@@ -123,14 +123,14 @@ struct StreamSessionTests {
 
 		let validator = FFprobeValidator()
 
-		let videoResult = try validator.probe(movFile)
+		let videoResult = try await validator.probe(movFile)
 		#expect(videoResult.streams.first?.codecName == "h264")
 		#expect(videoResult.formatName.contains("mov"))
-		#expect(try validator.validateIntegrity(movFile))
+		#expect(try await validator.validateIntegrity(movFile))
 
-		let audioResult = try validator.probe(m4aFile)
+		let audioResult = try await validator.probe(m4aFile)
 		#expect(audioResult.streams.first?.codecName == "aac")
-		#expect(try validator.validateIntegrity(m4aFile))
+		#expect(try await validator.validateIntegrity(m4aFile))
 	}
 
 	@Test
@@ -198,7 +198,7 @@ struct StreamSessionTests {
 		// Both files should be valid
 		let validator = FFprobeValidator()
 		for file in movFiles {
-			#expect(try validator.validateIntegrity(file))
+			#expect(try await validator.validateIntegrity(file))
 		}
 	}
 
@@ -239,7 +239,7 @@ struct StreamSessionTests {
 		}
 
 		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
-		let result = try FFprobeValidator().probe(movFile)
+		let result = try await FFprobeValidator().probe(movFile)
 
 		// Allow ±5 tolerance for potential dropped frames during encoding
 		let actualFrameCount = result.streams.first?.frameCount ?? 0
@@ -317,7 +317,7 @@ struct StreamSessionTests {
 		let validator = FFprobeValidator()
 		var resolutions: Set<String> = []
 		for file in movFiles {
-			let result = try validator.probe(file)
+			let result = try await validator.probe(file)
 			if let stream = result.streams.first,
 			   let width = stream.width,
 			   let height = stream.height
@@ -367,11 +367,11 @@ struct StreamSessionTests {
 		}
 
 		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
-		let result = try FFprobeValidator().probe(movFile)
+		let result = try await FFprobeValidator().probe(movFile)
 
 		#expect(result.streams.first?.codecName == expectedCodecName)
 		#expect(result.formatName.contains("mov"))
-		#expect(try FFprobeValidator().validateIntegrity(movFile))
+		#expect(try await FFprobeValidator().validateIntegrity(movFile))
 	}
 
 	private func testAudioFormat(_ format: AudioEncodingConfig.Format, expectedCodecName: String) async throws {
@@ -409,10 +409,10 @@ struct StreamSessionTests {
 		}
 
 		let m4aFile = try findOutputFile(in: localTempDir, extension: "m4a")
-		let result = try FFprobeValidator().probe(m4aFile)
+		let result = try await FFprobeValidator().probe(m4aFile)
 
 		#expect(result.streams.first?.codecName == expectedCodecName)
-		#expect(try FFprobeValidator().validateIntegrity(m4aFile))
+		#expect(try await FFprobeValidator().validateIntegrity(m4aFile))
 	}
 
 	private func findOutputFile(in directory: URL, extension ext: String) throws -> URL {

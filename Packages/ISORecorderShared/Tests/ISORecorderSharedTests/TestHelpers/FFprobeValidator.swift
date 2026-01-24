@@ -1,4 +1,5 @@
 import Foundation
+import Subprocess
 
 /// Result from probing a media file with ffprobe.
 struct FFprobeResult {
@@ -31,73 +32,44 @@ struct FFprobeResult {
 /// Helper for validating media files using ffprobe and ffmpeg.
 struct FFprobeValidator {
 	enum Error: Swift.Error {
-		case ffprobeNotFound
-		case ffmpegNotFound
 		case commandFailed(exitCode: Int32, stderr: String)
 		case parseError(String)
-	}
-
-	/// Paths to check for ffprobe/ffmpeg executables
-	private static let searchPaths = [
-		"/opt/homebrew/bin", // Apple Silicon Homebrew
-		"/usr/local/bin", // Intel Homebrew
-		"/usr/bin",
-	]
-
-	/// Find the ffprobe executable path
-	private func findFFprobe() throws -> String {
-		for path in Self.searchPaths {
-			let ffprobePath = "\(path)/ffprobe"
-			if FileManager.default.isExecutableFile(atPath: ffprobePath) {
-				return ffprobePath
-			}
-		}
-		throw Error.ffprobeNotFound
-	}
-
-	/// Find the ffmpeg executable path
-	private func findFFmpeg() throws -> String {
-		for path in Self.searchPaths {
-			let ffmpegPath = "\(path)/ffmpeg"
-			if FileManager.default.isExecutableFile(atPath: ffmpegPath) {
-				return ffmpegPath
-			}
-		}
-		throw Error.ffmpegNotFound
 	}
 
 	/// Get file metadata via ffprobe.
 	/// Runs: ffprobe -v quiet -print_format json -show_format -show_streams -count_frames <file>
 	/// - Parameter url: The media file to probe
 	/// - Returns: Parsed probe result with stream and format information
-	func probe(_ url: URL) throws -> FFprobeResult {
-		let ffprobePath = try findFFprobe()
+	func probe(_ url: URL) async throws -> FFprobeResult {
+		let result = try await run(
+			.name("ffprobe"),
+			arguments: [
+				"-v", "quiet",
+				"-print_format", "json",
+				"-show_format",
+				"-show_streams",
+				"-count_frames",
+				url.path,
+			],
+			output: .string(limit: 1024 * 1024),
+			error: .string(limit: 4096),
+		)
 
-		let process = Process()
-		process.executableURL = URL(fileURLWithPath: ffprobePath)
-		process.arguments = [
-			"-v", "quiet",
-			"-print_format", "json",
-			"-show_format",
-			"-show_streams",
-			"-count_frames",
-			url.path,
-		]
+		guard case .exited(0) = result.terminationStatus else {
+			let exitCode: Int32
+			switch result.terminationStatus {
+			case let .exited(code):
+				exitCode = code
+			default:
+				exitCode = -1
+			}
+			throw Error.commandFailed(exitCode: exitCode, stderr: result.standardError ?? "")
+		}
 
-		let outputPipe = Pipe()
-		let errorPipe = Pipe()
-		process.standardOutput = outputPipe
-		process.standardError = errorPipe
-
-		try process.run()
-		process.waitUntilExit()
-
-		let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-		let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-
-		guard process.terminationStatus == 0 else {
-			let stderr = String(data: errorData, encoding: .utf8) ?? ""
-			throw Error.commandFailed(exitCode: process.terminationStatus, stderr: stderr)
+		guard let outputString = result.standardOutput,
+		      let outputData = outputString.data(using: .utf8)
+		else {
+			throw Error.parseError("No output from ffprobe")
 		}
 
 		return try parseProbeOutput(outputData)
@@ -148,31 +120,26 @@ struct FFprobeValidator {
 	/// This decodes every frame to verify no corruption. Slower but catches issues that metadata-only parsing would miss.
 	/// - Parameter url: The media file to validate
 	/// - Returns: true if the file decodes without errors
-	func validateIntegrity(_ url: URL) throws -> Bool {
-		let ffmpegPath = try findFFmpeg()
-
-		let process = Process()
-		process.executableURL = URL(fileURLWithPath: ffmpegPath)
-		process.arguments = [
-			"-v", "error",
-			"-i", url.path,
-			"-f", "null",
-			"-",
-		]
-
-		let outputPipe = Pipe()
-		let errorPipe = Pipe()
-		process.standardOutput = outputPipe
-		process.standardError = errorPipe
-
-		try process.run()
-		process.waitUntilExit()
-
-		let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-		let errorOutput = String(data: errorData, encoding: .utf8) ?? ""
+	func validateIntegrity(_ url: URL) async throws -> Bool {
+		let result = try await run(
+			.name("ffmpeg"),
+			arguments: [
+				"-v", "error",
+				"-i", url.path,
+				"-f", "null",
+				"-",
+			],
+			output: .discarded,
+			error: .string(limit: 4096),
+		)
 
 		// If there's any error output, the file has issues
 		// Exit code 0 with no error output means the file is valid
-		return process.terminationStatus == 0 && errorOutput.isEmpty
+		guard case .exited(0) = result.terminationStatus else {
+			return false
+		}
+
+		let errorOutput = result.standardError ?? ""
+		return errorOutput.isEmpty
 	}
 }

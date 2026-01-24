@@ -18,6 +18,7 @@ let package = Package(
 		.package(url: "https://github.com/pointfreeco/swift-sharing.git", from: "2.2.0"),
 		.package(url: "https://github.com/helje5/NWHTTPProtocol.git", from: "0.1.0"),
 		.package(url: "https://github.com/apple/swift-algorithms.git", from: "1.2.1"),
+		.package(url: "https://github.com/swiftlang/swift-subprocess.git", from: "0.3.0"),
 		.package(url: "https://github.com/getsentry/sentry-cocoa.git", from: "8.50.0"),
 
 		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "de4d3c382c1d1a10e39656913cd00b4a52047f57"),
@@ -52,6 +53,7 @@ let package = Package(
 			dependencies: [
 				"ISORecorderShared",
 				.product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+				.product(name: "Subprocess", package: "swift-subprocess"),
 			],
 		),
 	],
