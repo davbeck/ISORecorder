@@ -4,7 +4,12 @@
       "id" : "0F184CF7-6E38-48B7-9E0B-EFDBFFF115D4",
       "name" : "Test Scheme Action",
       "options" : {
-
+        "environmentVariableEntries" : [
+          {
+            "key" : "PATH",
+            "value" : "\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin:\/usr\/sbin:\/sbin"
+          }
+        ]
       }
     }
   ],
