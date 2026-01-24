@@ -14,7 +14,7 @@ struct StreamSessionInfo {
 
 	mutating func startVideo(at presentationTime: CMTime) {
 		videoInfo = .init(
-			startTime: presentationTime
+			startTime: presentationTime,
 		)
 	}
 
@@ -24,7 +24,7 @@ struct StreamSessionInfo {
 
 	mutating func startAudio(at presentationTime: CMTime) {
 		audioInfo = .init(
-			startTime: presentationTime
+			startTime: presentationTime,
 		)
 	}
 

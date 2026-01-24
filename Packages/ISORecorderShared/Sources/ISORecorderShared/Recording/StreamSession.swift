@@ -56,7 +56,7 @@ public actor StreamSession {
 		frameSource: any FrameSource,
 		activeItem: String,
 		videoEncodingConfig: VideoEncodingConfig,
-		audioEncodingConfig: AudioEncodingConfig
+		audioEncodingConfig: AudioEncodingConfig,
 	) {
 		self.connectionID = connectionID
 		self.frameSource = frameSource
@@ -111,11 +111,13 @@ public actor StreamSession {
 	func start() async {
 		guard runTask == nil else { return }
 
-		runTask = Task(priority: .high) {
-			do {
-				try await self.run()
-			} catch {
-				log.error(error)
+		if #available(macOS 26.0, *) {
+			runTask = Task.immediate(priority: .high) {
+				await self.run()
+			}
+		} else {
+			runTask = Task(priority: .high) {
+				await self.run()
 			}
 		}
 
@@ -135,7 +137,7 @@ public actor StreamSession {
 	func update(
 		activeItem: String,
 		videoEncodingConfig: VideoEncodingConfig,
-		audioEncodingConfig: AudioEncodingConfig
+		audioEncodingConfig: AudioEncodingConfig,
 	) {
 		self.activeItem = activeItem
 
@@ -161,7 +163,7 @@ public actor StreamSession {
 		}
 	}
 
-	func run() async throws {
+	func run() async {
 		defer {
 			audioWriterSession = nil
 			videoWriterSession = nil
@@ -197,7 +199,7 @@ public actor StreamSession {
 								name: activeItem,
 								sampleRate: sampleRate,
 								numberOfChannels: numberOfChannels,
-								encodingConfig: audioEncodingConfig
+								encodingConfig: audioEncodingConfig,
 							)
 							audioWriterSession = writerSession
 
@@ -232,7 +234,7 @@ public actor StreamSession {
 								startTime: presentationTime,
 								name: activeItem,
 								size: frame.resolution,
-								encodingConfig: videoEncodingConfig
+								encodingConfig: videoEncodingConfig,
 							)
 							videoWriterSession = writerSession
 
@@ -279,7 +281,7 @@ class WriterSession {
 	init(
 		startTime: CMTime,
 		name: String,
-		type: AVFileType
+		type: AVFileType,
 	) throws {
 		@Dependency(\.date) var date
 		@Shared(.configuration) var configuration
@@ -290,16 +292,16 @@ class WriterSession {
 		let startDate = date.now.formatted(
 			Date.ISO8601FormatStyle(
 				dateSeparator: .dash,
-				timeZone: .autoupdatingCurrent
+				timeZone: .autoupdatingCurrent,
 			)
-			.year().month().day()
+			.year().month().day(),
 		)
 		let time = date.now.formatted(
 			Date.ISO8601FormatStyle(
 				dateSeparator: .dash,
-				timeZone: .autoupdatingCurrent
+				timeZone: .autoupdatingCurrent,
 			)
-			.time(includingFractionalSeconds: true)
+			.time(includingFractionalSeconds: true),
 		)
 		.replacingOccurrences(of: ":", with: ".")
 		let section: String
@@ -315,7 +317,7 @@ class WriterSession {
 
 		try FileManager.default.createDirectory(
 			at: url.deletingLastPathComponent(),
-			withIntermediateDirectories: true
+			withIntermediateDirectories: true,
 		)
 
 		assetWriter = try AVAssetWriter(url: url, fileType: type)
@@ -351,7 +353,7 @@ final class AudioWriterSession: WriterSession {
 		name: String,
 		sampleRate: Int,
 		numberOfChannels: Int,
-		encodingConfig: AudioEncodingConfig
+		encodingConfig: AudioEncodingConfig,
 	) throws {
 		self.sampleRate = sampleRate
 		self.numberOfChannels = numberOfChannels
@@ -446,7 +448,7 @@ final class VideoWriterSession: WriterSession {
 		startTime: CMTime,
 		name: String,
 		size: CGSize,
-		encodingConfig: VideoEncodingConfig
+		encodingConfig: VideoEncodingConfig,
 	) throws {
 		@Feature(.useShortKeyframeInterval) var useShortKeyframeInterval: Bool
 
@@ -496,7 +498,7 @@ final class VideoWriterSession: WriterSession {
 
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
-			outputSettings: outputSettings
+			outputSettings: outputSettings,
 		)
 
 		try super.init(startTime: startTime, name: name, type: .mov)

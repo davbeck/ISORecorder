@@ -9,7 +9,7 @@ import Testing
 @Suite(
 	"StreamSession",
 	.serialized,
-	.timeLimit(.minutes(2))
+	.timeLimit(.minutes(2)),
 )
 struct StreamSessionTests {
 	@Shared(.configuration) var configuration
@@ -91,7 +91,7 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig(format: .aac(bitrate: 128_000))
+				audioEncodingConfig: AudioEncodingConfig(format: .aac(bitrate: 128_000)),
 			)
 
 			await session.start()
@@ -160,7 +160,7 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig()
+				audioEncodingConfig: AudioEncodingConfig(),
 			)
 
 			await session.start()
@@ -218,7 +218,7 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig()
+				audioEncodingConfig: AudioEncodingConfig(),
 			)
 
 			await session.start()
@@ -273,7 +273,7 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig()
+				audioEncodingConfig: AudioEncodingConfig(),
 			)
 
 			await session.start()
@@ -283,7 +283,7 @@ struct StreamSessionTests {
 				let time = CMTime(value: CMTimeValue(30 + i), timescale: 30)
 				mockSource.send(.video(TestVideoFrame(
 					presentationTime: time,
-					resolution: CGSize(width: 1920, height: 1080)
+					resolution: CGSize(width: 1920, height: 1080),
 				)))
 			}
 
@@ -297,7 +297,7 @@ struct StreamSessionTests {
 				let time = CMTime(value: CMTimeValue(30 + i), timescale: 30)
 				mockSource.send(.video(TestVideoFrame(
 					presentationTime: time,
-					resolution: CGSize(width: 1280, height: 720)
+					resolution: CGSize(width: 1280, height: 720),
 				)))
 			}
 
@@ -347,7 +347,7 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: codec, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig()
+				audioEncodingConfig: AudioEncodingConfig(),
 			)
 
 			await session.start()
@@ -389,7 +389,7 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(),
-				audioEncodingConfig: AudioEncodingConfig(format: format)
+				audioEncodingConfig: AudioEncodingConfig(format: format),
 			)
 
 			await session.start()
@@ -437,7 +437,7 @@ struct StreamSessionTests {
 		if let enumerator = FileManager.default.enumerator(
 			at: directory,
 			includingPropertiesForKeys: [.isRegularFileKey],
-			options: [.skipsHiddenFiles]
+			options: [.skipsHiddenFiles],
 		) {
 			for case let fileURL as URL in enumerator {
 				if fileURL.pathExtension.lowercased() == ext.lowercased() {
