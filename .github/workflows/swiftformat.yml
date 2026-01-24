@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: irgaly/setup-mint@v1
 
-      - run: ios/bin/format
+      - run: bin/format
 
       - uses: stefanzweifel/git-auto-commit-action@v5
         with:
