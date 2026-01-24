@@ -79,7 +79,7 @@ struct StreamSessionTests {
 
 		$configuration.withLock { $0.recordingDirectory = localTempDir }
 
-		try await withDependencies {
+		await withDependencies {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
 		} operation: {
 			let session = StreamSession(
@@ -93,7 +93,7 @@ struct StreamSessionTests {
 			await session.start()
 
 			// Wait for the async task to start and register its frame listener
-			try await Task.sleep(for: .milliseconds(100))
+			await Task.megaYield()
 
 			// Send video and audio frames starting at 1 second
 			for i in 0 ..< 30 {
@@ -106,9 +106,8 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			try await Task.sleep(for: .milliseconds(500))
+			await Task.megaYield()
 			await session.stop()
-			try await Task.sleep(for: .milliseconds(200))
 		}
 
 		// Find and validate both output files
@@ -139,7 +138,7 @@ struct StreamSessionTests {
 		let dateCounter = Mutex<Int>(0)
 		let baseDate = Date(timeIntervalSince1970: 1_000_000)
 
-		try await withDependencies {
+		await withDependencies {
 			$0.date = DateGenerator {
 				let offset = dateCounter.withLock { value -> Int in
 					let current = value
@@ -160,7 +159,7 @@ struct StreamSessionTests {
 			await session.start()
 
 			// Wait for the async task to start and register its frame listener
-			try await Task.sleep(for: .milliseconds(100))
+			await Task.megaYield()
 
 			// Send first batch of frames
 			for i in 0 ..< 15 {
@@ -169,7 +168,7 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			try await Task.sleep(for: .milliseconds(300))
+			await Task.megaYield()
 
 			// Chop to create a new file
 			await session.chop()
@@ -180,9 +179,8 @@ struct StreamSessionTests {
 				mockSource.send(.video(TestVideoFrame(presentationTime: time)))
 			}
 
-			try await Task.sleep(for: .milliseconds(300))
+			await Task.megaYield()
 			await session.stop()
-			try await Task.sleep(for: .milliseconds(200))
 		}
 
 		// Find all .mov files - should have 2
@@ -204,7 +202,7 @@ struct StreamSessionTests {
 
 		$configuration.withLock { $0.recordingDirectory = localTempDir }
 
-		try await withDependencies {
+		await withDependencies {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
 		} operation: {
 			let session = StreamSession(
@@ -218,7 +216,7 @@ struct StreamSessionTests {
 			await session.start()
 
 			// Wait for the async task to start and register its frame listener
-			try await Task.sleep(for: .milliseconds(100))
+			await Task.megaYield()
 
 			let frameCount = 60
 
@@ -229,9 +227,8 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			try await Task.sleep(for: .milliseconds(500))
+			await Task.megaYield()
 			await session.stop()
-			try await Task.sleep(for: .milliseconds(200))
 		}
 
 		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
@@ -254,7 +251,7 @@ struct StreamSessionTests {
 		let dateCounter = Mutex<Int>(0)
 		let baseDate = Date(timeIntervalSince1970: 1_000_000)
 
-		try await withDependencies {
+		await withDependencies {
 			$0.date = DateGenerator {
 				let offset = dateCounter.withLock { value -> Int in
 					let current = value
@@ -275,7 +272,7 @@ struct StreamSessionTests {
 			await session.start()
 
 			// Wait for the async task to start and register its frame listener
-			try await Task.sleep(for: .milliseconds(100))
+			await Task.megaYield()
 
 			// Send frames at 1920x1080
 			for i in 0 ..< 15 {
@@ -287,7 +284,7 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			try await Task.sleep(for: .milliseconds(300))
+			await Task.megaYield()
 
 			// Change resolution to 1280x720
 			for i in 15 ..< 30 {
@@ -298,9 +295,8 @@ struct StreamSessionTests {
 				)))
 			}
 
-			try await Task.sleep(for: .milliseconds(300))
+			await Task.megaYield()
 			await session.stop()
-			try await Task.sleep(for: .milliseconds(200))
 		}
 
 		// Should have 2 files due to resolution change
@@ -333,7 +329,7 @@ struct StreamSessionTests {
 
 		$configuration.withLock { $0.recordingDirectory = localTempDir }
 
-		try await withDependencies {
+		await withDependencies {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
 		} operation: {
 			let session = StreamSession(
@@ -347,7 +343,7 @@ struct StreamSessionTests {
 			await session.start()
 
 			// Wait for the async task to start and register its frame listener
-			try await Task.sleep(for: .milliseconds(100))
+			await Task.megaYield()
 
 			// Send 30 frames starting at 1 second
 			for i in 0 ..< 30 {
@@ -356,9 +352,8 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			try await Task.sleep(for: .milliseconds(500))
+			await Task.megaYield()
 			await session.stop()
-			try await Task.sleep(for: .milliseconds(200))
 		}
 
 		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
@@ -376,7 +371,7 @@ struct StreamSessionTests {
 
 		$configuration.withLock { $0.recordingDirectory = localTempDir }
 
-		try await withDependencies {
+		await withDependencies {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
 		} operation: {
 			let session = StreamSession(
@@ -390,7 +385,7 @@ struct StreamSessionTests {
 			await session.start()
 
 			// Wait for the async task to start and register its frame listener
-			try await Task.sleep(for: .milliseconds(100))
+			await Task.megaYield()
 
 			// Send audio frames starting at 1 second (48000 samples = 1s at 48kHz)
 			for i in 0 ..< 50 {
@@ -399,9 +394,8 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			try await Task.sleep(for: .milliseconds(500))
+			await Task.megaYield()
 			await session.stop()
-			try await Task.sleep(for: .milliseconds(200))
 		}
 
 		let m4aFile = try findOutputFile(in: localTempDir, extension: "m4a")

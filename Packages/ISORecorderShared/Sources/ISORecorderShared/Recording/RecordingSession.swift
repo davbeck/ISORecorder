@@ -82,8 +82,12 @@ public actor StreamSession {
 		}
 	}
 
-	func stop() {
+	func stop() async {
+		let task = runTask
+
 		runTask = nil
+
+		await task?.value
 	}
 
 	func update(
