@@ -27,7 +27,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
-				PreviewFrameSource(id: source.connectionType)
+				MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()
@@ -56,7 +56,7 @@ struct RecordingManagerTests {
 			// Only create frame source for Camera 1
 			$0.frameSource = FrameSourceFactory { source in
 				if case .ndi(name: "Camera 1") = source.connectionType {
-					return PreviewFrameSource(id: source.connectionType)
+					return MockFrameSource(id: source.connectionType)
 				}
 				return nil
 			}
@@ -82,7 +82,7 @@ struct RecordingManagerTests {
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
 				createCount.withValue { $0 += 1 }
-				return PreviewFrameSource(id: source.connectionType)
+				return MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()
@@ -105,7 +105,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
-				PreviewFrameSource(id: source.connectionType)
+				MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()
@@ -129,7 +129,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
-				PreviewFrameSource(id: source.connectionType)
+				MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()
@@ -159,7 +159,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
-				PreviewFrameSource(id: source.connectionType)
+				MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()
@@ -188,7 +188,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
-				PreviewFrameSource(id: source.connectionType)
+				MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()
@@ -228,7 +228,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
-				PreviewFrameSource(id: source.connectionType)
+				MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()
@@ -277,7 +277,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
-				PreviewFrameSource(id: source.connectionType)
+				MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()
@@ -321,7 +321,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.frameSource = FrameSourceFactory { source in
-				PreviewFrameSource(id: source.connectionType)
+				MockFrameSource(id: source.connectionType)
 			}
 		} operation: {
 			let manager = RecordingManager()

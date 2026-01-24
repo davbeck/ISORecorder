@@ -64,7 +64,7 @@ extension FrameSourceFactory: DependencyKey {
 
 	static var previewValue: FrameSourceFactory {
 		self.init { source in
-			PreviewFrameSource(id: source.connectionType)
+			MockFrameSource(id: source.connectionType)
 		}
 	}
 }

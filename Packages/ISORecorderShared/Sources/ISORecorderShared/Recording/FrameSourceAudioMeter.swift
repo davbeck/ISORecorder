@@ -204,7 +204,7 @@ private nonisolated func computeChannelLevelsDB(from sampleBuffer: CMSampleBuffe
 
 extension FrameSourceAudioMeter {
 	static func preview(level: Float = -13, maxHold: Float = -4, channels: Int = 2) -> Self {
-		let meter = Self(source: PreviewFrameSource())
+		let meter = Self(source: MockFrameSource())
 
 		let maxTime = CMTime(seconds: 0, preferredTimescale: 90)
 		let time = CMTime(seconds: 1, preferredTimescale: 90)
@@ -250,7 +250,7 @@ extension FrameSourceAudioMeter {
 	}
 
 	static func previewAnimated(channels: Int = 2) -> Self {
-		let meter = Self(source: PreviewFrameSource())
+		let meter = Self(source: MockFrameSource())
 		meter._channelLevelsDB = Array(repeating: [], count: channels)
 
 		Task { [weak meter] in
