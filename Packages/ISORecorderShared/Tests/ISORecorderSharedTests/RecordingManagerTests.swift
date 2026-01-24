@@ -221,7 +221,7 @@ struct RecordingManagerTests {
 					id: sourceID,
 					connectionType: .ndi(name: "Camera 1"),
 					customName: "",
-					defaultName: "Camera 1"
+					defaultName: "Camera 1",
 				),
 			]
 		}
@@ -247,7 +247,7 @@ struct RecordingManagerTests {
 						id: sourceID,
 						connectionType: .ndi(name: "Camera 1"),
 						customName: "Main Stage Camera",
-						defaultName: "Camera 1"
+						defaultName: "Camera 1",
 					),
 				]
 			}
@@ -270,7 +270,7 @@ struct RecordingManagerTests {
 				Source(
 					id: sourceID,
 					connectionType: .ndi(name: "Camera 1"),
-					defaultName: "Camera 1"
+					defaultName: "Camera 1",
 				),
 			]
 		}
@@ -295,7 +295,7 @@ struct RecordingManagerTests {
 					Source(
 						id: sourceID,
 						connectionType: .ndi(name: "Camera 2"),
-						defaultName: "Camera 2"
+						defaultName: "Camera 2",
 					),
 				]
 			}
@@ -348,7 +348,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.proPresenter = ProPresenterDependency(
-				client: { ProPresenterClient(mock) }
+				client: { ProPresenterClient(mock) },
 			)
 		} operation: {
 			let manager = RecordingManager()
@@ -372,7 +372,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.proPresenter = ProPresenterDependency(
-				client: { ProPresenterClient(mock) }
+				client: { ProPresenterClient(mock) },
 			)
 		} operation: {
 			let manager = RecordingManager()
@@ -405,7 +405,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.proPresenter = ProPresenterDependency(
-				client: { ProPresenterClient(mock) }
+				client: { ProPresenterClient(mock) },
 			)
 		} operation: {
 			let manager = RecordingManager()
@@ -428,7 +428,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.proPresenter = ProPresenterDependency(
-				client: { ProPresenterClient(mock) }
+				client: { ProPresenterClient(mock) },
 			)
 		} operation: {
 			let manager = RecordingManager()
@@ -450,7 +450,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.proPresenter = ProPresenterDependency(
-				client: { nil }
+				client: { nil },
 			)
 		} operation: {
 			let manager = RecordingManager()
@@ -470,7 +470,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.proPresenter = ProPresenterDependency(
-				client: { ProPresenterClient(mock) }
+				client: { ProPresenterClient(mock) },
 			)
 		} operation: {
 			let manager = RecordingManager()
@@ -490,7 +490,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.proPresenter = ProPresenterDependency(
-				client: { ProPresenterClient(mock) }
+				client: { ProPresenterClient(mock) },
 			)
 		} operation: {
 			let manager = RecordingManager()
@@ -513,7 +513,7 @@ struct RecordingManagerTests {
 
 		withDependencies {
 			$0.proPresenter = ProPresenterDependency(
-				client: { ProPresenterClient(mock) }
+				client: { ProPresenterClient(mock) },
 			)
 		} operation: {
 			let manager = RecordingManager()

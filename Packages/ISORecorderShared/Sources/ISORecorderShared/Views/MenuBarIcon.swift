@@ -18,7 +18,7 @@ public struct MenuBarIcon: View {
 
 		let image = NSImage(
 			systemSymbol: .recordCircle,
-			accessibilityDescription: nil
+			accessibilityDescription: nil,
 		)
 
 		return image.withSymbolConfiguration(configuration) ?? image

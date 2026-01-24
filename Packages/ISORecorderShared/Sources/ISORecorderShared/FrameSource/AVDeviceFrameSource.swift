@@ -43,13 +43,13 @@ actor AVDeviceFrameSource: FrameSource {
 
 			captureAudioOutput.setSampleBufferDelegate(
 				delegate,
-				queue: delegate.queue
+				queue: delegate.queue,
 			)
 			captureSession.addOutput(captureAudioOutput)
 
 			captureVideoOutput.setSampleBufferDelegate(
 				delegate,
-				queue: delegate.queue
+				queue: delegate.queue,
 			)
 			captureSession.addOutput(captureVideoOutput)
 
@@ -81,7 +81,7 @@ actor AVDeviceFrameSource: FrameSource {
 		func captureOutput(
 			_ output: AVCaptureOutput,
 			didOutput sampleBuffer: CMSampleBuffer,
-			from connection: AVCaptureConnection
+			from connection: AVCaptureConnection,
 		) {
 			for continuation in continuations {
 				if output is AVCaptureAudioDataOutput {
@@ -111,7 +111,7 @@ extension CMSampleBuffer: VideoFrame, AudioFrame {
 	public var sampleRate: Int {
 		if let formatDescription = self.formatDescription {
 			let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
-			if let asbd = asbd {
+			if let asbd {
 				return Int(asbd.pointee.mSampleRate)
 			}
 		}
@@ -122,7 +122,7 @@ extension CMSampleBuffer: VideoFrame, AudioFrame {
 	public var numberOfChannels: Int {
 		if let formatDescription = self.formatDescription {
 			let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
-			if let asbd = asbd {
+			if let asbd {
 				return Int(asbd.pointee.mChannelsPerFrame)
 			}
 		}

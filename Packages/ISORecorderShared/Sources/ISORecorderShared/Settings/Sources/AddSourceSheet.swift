@@ -16,12 +16,12 @@ struct AddSourceSheet: View {
 			.external,
 		],
 		mediaType: .video,
-		position: .unspecified
+		position: .unspecified,
 	)
 	@State private var audioDiscoverySession = AVCaptureDevice.DiscoverySession(
 		deviceTypes: [.microphone],
 		mediaType: .audio,
-		position: .unspecified
+		position: .unspecified,
 	)
 
 	@Shared(.configuration) private var configuration

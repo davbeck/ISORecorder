@@ -9,7 +9,7 @@ let package = Package(
 	products: [
 		.library(
 			name: "ISORecorderShared",
-			targets: ["ISORecorderShared"]
+			targets: ["ISORecorderShared"],
 		),
 	],
 	dependencies: [
@@ -45,14 +45,14 @@ let package = Package(
 				.enableUpcomingFeature("InferIsolatedConformances"),
 				.enableUpcomingFeature("NonisolatedNonsendingByDefault"),
 				.enableUpcomingFeature("ImmutableWeakCaptures"),
-			]
+			],
 		),
 		.testTarget(
 			name: "ISORecorderSharedTests",
 			dependencies: [
 				"ISORecorderShared",
 				.product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-			]
+			],
 		),
-	]
+	],
 )

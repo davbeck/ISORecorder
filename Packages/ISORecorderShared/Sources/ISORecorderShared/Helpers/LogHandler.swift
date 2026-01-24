@@ -112,7 +112,7 @@ actor FileLogHandler {
 
 	private var current: (
 		fileHandle: FileHandle,
-		nextFileStartsAt: Date
+		nextFileStartsAt: Date,
 	)?
 
 	init(configDirectory: URL = URL.configDirectory) {
@@ -134,7 +134,7 @@ actor FileLogHandler {
 
 			try? FileManager.default.createDirectory(
 				at: logURL.deletingLastPathComponent(),
-				withIntermediateDirectories: true
+				withIntermediateDirectories: true,
 			)
 
 			if !FileManager.default.fileExists(atPath: logURL.path()) {

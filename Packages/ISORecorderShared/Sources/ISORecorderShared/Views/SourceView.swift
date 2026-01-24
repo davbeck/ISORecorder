@@ -14,7 +14,7 @@ struct SourcesView: View {
 				columns: [
 					GridItem(.adaptive(minimum: 350, maximum: 800), spacing: 20),
 				],
-				spacing: 20
+				spacing: 20,
 			) {
 				ForEach(sources) { source in
 					SourceView(source: source)

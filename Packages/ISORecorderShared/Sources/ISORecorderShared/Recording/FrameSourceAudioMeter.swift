@@ -26,7 +26,7 @@ final class FrameSourceAudioMeter {
 
 	init(
 		source: some FrameSource,
-		peakHoldTimeframe: CMTime = .init(seconds: 2, preferredTimescale: 1)
+		peakHoldTimeframe: CMTime = .init(seconds: 2, preferredTimescale: 1),
 	) {
 		self.source = source
 		self.peakHoldTimeframe = peakHoldTimeframe
@@ -107,7 +107,7 @@ private nonisolated func computeChannelLevelsDB(from sampleBuffer: CMSampleBuffe
 		blockBufferAllocator: kCFAllocatorDefault,
 		blockBufferMemoryAllocator: kCFAllocatorDefault,
 		flags: kCMSampleBufferFlag_AudioBufferList_Assure16ByteAlignment,
-		blockBufferOut: &blockBuffer
+		blockBufferOut: &blockBuffer,
 	)
 	guard status == noErr else { return [] }
 
@@ -243,7 +243,7 @@ extension FrameSourceAudioMeter {
 					(time, level + 4),
 				],
 			]
-			.prefix(channels)
+			.prefix(channels),
 		)
 
 		return meter

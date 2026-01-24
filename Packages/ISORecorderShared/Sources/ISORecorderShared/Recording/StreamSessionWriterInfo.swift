@@ -16,7 +16,7 @@ final class StreamSessionInfo {
 
 	func startVideo(at presentationTime: CMTime) {
 		videoInfo = .init(
-			startTime: presentationTime
+			startTime: presentationTime,
 		)
 	}
 
@@ -26,7 +26,7 @@ final class StreamSessionInfo {
 
 	func startAudio(at presentationTime: CMTime) {
 		audioInfo = .init(
-			startTime: presentationTime
+			startTime: presentationTime,
 		)
 	}
 

@@ -49,11 +49,11 @@ extension FrameSourceFactory: DependencyKey {
 		switch source.connectionType {
 		case let .ndi(name):
 			return NDIFrameSource(
-				player: NDIPlayer.player(for: name)
+				player: NDIPlayer.player(for: name),
 			)
 		case .videoDevice, .audioDevice:
 			return AVDeviceFrameSource(
-				source: source
+				source: source,
 			)
 		}
 	}

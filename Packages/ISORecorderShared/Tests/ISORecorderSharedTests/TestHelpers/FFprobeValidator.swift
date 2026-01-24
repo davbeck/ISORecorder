@@ -131,7 +131,7 @@ struct FFprobeValidator {
 					height: height,
 					sampleRate: sampleRate,
 					channels: channels,
-					frameCount: frameCount
+					frameCount: frameCount,
 				))
 			}
 		}

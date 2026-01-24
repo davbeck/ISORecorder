@@ -8,7 +8,7 @@ final class MockFrameSource: FrameSource {
 	let hasVideo: Bool
 
 	private struct State: Sendable {
-		var lastVideoFrame: Frame? = nil
+		var lastVideoFrame: Frame?
 		var continuations: [UUID: AsyncStream<Frame>.Continuation] = [:]
 	}
 

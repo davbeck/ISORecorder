@@ -15,7 +15,7 @@ extension SharedKey {
 				.appending(component: name)
 				.appendingPathExtension(for: .json),
 			decoder: decoder,
-			encoder: encoder
+			encoder: encoder,
 		)
 	}
 }

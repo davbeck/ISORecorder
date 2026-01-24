@@ -23,7 +23,7 @@ extension ISORecorderShared.ProPresenterClient {
 			baseURL: mock.baseURL,
 			watchStatus: { mock.watchStatus },
 			captureStatus: { mock.captureStatus },
-			currentItemName: { mock.currentItemName }
+			currentItemName: { mock.currentItemName },
 		)
 	}
 }

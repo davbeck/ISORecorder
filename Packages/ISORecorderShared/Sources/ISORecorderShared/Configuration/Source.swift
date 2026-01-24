@@ -53,7 +53,7 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 		defaultName: String,
 		videoCodec: AVVideoCodecType? = nil,
 		videoEncodingConfig: VideoEncodingConfig = .init(),
-		audioEncodingConfig: AudioEncodingConfig = .init()
+		audioEncodingConfig: AudioEncodingConfig = .init(),
 	) {
 		self.id = id
 		self.connectionType = connectionType
@@ -189,7 +189,7 @@ public struct AudioEncodingConfig: Codable, Hashable, Sendable {
 	public var format: Format
 
 	public init(
-		format: Format = .default
+		format: Format = .default,
 	) {
 		self.format = format
 	}

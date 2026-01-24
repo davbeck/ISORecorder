@@ -19,7 +19,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 	public init(
 		sources: [Source] = [],
 		proPresenter: ProPresenter = .init(),
-		recordingDirectory: URL = Configuration.defaultRecordingDirectoryURL
+		recordingDirectory: URL = Configuration.defaultRecordingDirectoryURL,
 	) {
 		self.sources = sources
 		self.proPresenter = proPresenter
@@ -81,7 +81,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 			port: Int = ProPresenterClient.defaultPort,
 			enabled: Bool = true,
 			chopOnItem: Bool = true,
-			startAndStopOnCapture: Bool = true
+			startAndStopOnCapture: Bool = true,
 		) {
 			self.host = host
 			self.port = port

@@ -269,7 +269,7 @@ struct CALayerHost<Representable: CALayerRepresentable>: NSViewRepresentable {
 
 		init(
 			representable: Representable,
-			context: Representable.Context
+			context: Representable.Context,
 		) {
 			self.representable = representable
 			self.context = context
@@ -288,7 +288,7 @@ struct CALayerHost<Representable: CALayerRepresentable>: NSViewRepresentable {
 
 		fileprivate func update(
 			representable: Representable,
-			context: Representable.Context
+			context: Representable.Context,
 		) {
 			self.representable = representable
 			self.context = context

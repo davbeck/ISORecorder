@@ -23,7 +23,7 @@ public struct ProPresenterClient: Sendable {
 		baseURL: URL,
 		watchStatus: @escaping @MainActor @Sendable () -> WatchStatus = unimplemented("watchStatus", placeholder: .waiting),
 		captureStatus: @escaping @MainActor @Sendable () -> CaptureStatus? = unimplemented("captureStatus", placeholder: nil),
-		currentItemName: @escaping @MainActor @Sendable () -> String? = unimplemented("currentItemName", placeholder: nil)
+		currentItemName: @escaping @MainActor @Sendable () -> String? = unimplemented("currentItemName", placeholder: nil),
 	) {
 		self.baseURL = baseURL
 		self.getWatchStatus = watchStatus
@@ -63,7 +63,7 @@ struct ProPresenterDependency: Sendable {
 	var getClient: @MainActor @Sendable () -> ProPresenterClient?
 
 	init(
-		client: @escaping @MainActor @Sendable () -> ProPresenterClient? = unimplemented("client", placeholder: nil)
+		client: @escaping @MainActor @Sendable () -> ProPresenterClient? = unimplemented("client", placeholder: nil),
 	) {
 		self.getClient = client
 	}

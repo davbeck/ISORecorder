@@ -55,7 +55,7 @@ struct AVSampleBufferView: CALayerRepresentable {
 				let status = CMTimebaseCreateWithSourceClock(
 					allocator: kCFAllocatorDefault,
 					sourceClock: CMClockGetHostTimeClock(),
-					timebaseOut: &timebase
+					timebaseOut: &timebase,
 				)
 
 				if status == noErr {

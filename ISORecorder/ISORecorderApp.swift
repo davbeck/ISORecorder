@@ -60,7 +60,7 @@ struct ISORecorderApp: App {
 				Button("Open Recordings Directory") {
 					NSWorkspace.shared.selectFile(
 						nil,
-						inFileViewerRootedAtPath: configuration.recordingDirectory.path(percentEncoded: false)
+						inFileViewerRootedAtPath: configuration.recordingDirectory.path(percentEncoded: false),
 					)
 				}
 			}

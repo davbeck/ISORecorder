@@ -146,7 +146,7 @@ final class RecordingManager: RecordingManagerProtocol {
 							await recorder.update(
 								activeItem: activeItem,
 								videoEncodingConfig: source.videoEncodingConfig,
-								audioEncodingConfig: source.audioEncodingConfig
+								audioEncodingConfig: source.audioEncodingConfig,
 							)
 						}
 					} else {
@@ -155,7 +155,7 @@ final class RecordingManager: RecordingManagerProtocol {
 							frameSource: source.frameSource,
 							activeItem: activeItem,
 							videoEncodingConfig: source.videoEncodingConfig,
-							audioEncodingConfig: source.audioEncodingConfig
+							audioEncodingConfig: source.audioEncodingConfig,
 						)
 						recorders[source.id] = recorder
 

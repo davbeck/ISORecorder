@@ -21,7 +21,7 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 		resolution: CGSize = CGSize(width: 1920, height: 1080),
 		red: UInt8 = 128,
 		green: UInt8 = 128,
-		blue: UInt8 = 128
+		blue: UInt8 = 128,
 	) {
 		self.presentationTime = presentationTime
 		self.resolution = resolution
@@ -36,7 +36,7 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 				kCVPixelBufferCGImageCompatibilityKey: kCFBooleanTrue!,
 				kCVPixelBufferCGBitmapContextCompatibilityKey: kCFBooleanTrue!,
 			] as CFDictionary,
-			&pixelBuffer
+			&pixelBuffer,
 		)
 
 		guard status == kCVReturnSuccess, let buffer = pixelBuffer else {
@@ -71,7 +71,7 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 		CMVideoFormatDescriptionCreateForImageBuffer(
 			allocator: kCFAllocatorDefault,
 			imageBuffer: pixelBuffer,
-			formatDescriptionOut: &formatDescription
+			formatDescriptionOut: &formatDescription,
 		)
 
 		guard let formatDescription else { return nil }
@@ -79,7 +79,7 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 		var timing = CMSampleTimingInfo(
 			duration: CMTime(value: 1, timescale: 30),
 			presentationTimeStamp: presentationTime,
-			decodeTimeStamp: .invalid
+			decodeTimeStamp: .invalid,
 		)
 
 		var sampleBuffer: CMSampleBuffer?
@@ -88,7 +88,7 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 			imageBuffer: pixelBuffer,
 			formatDescription: formatDescription,
 			sampleTiming: &timing,
-			sampleBufferOut: &sampleBuffer
+			sampleBufferOut: &sampleBuffer,
 		)
 
 		return sampleBuffer
@@ -117,7 +117,7 @@ struct TestAudioFrame: AudioFrame, @unchecked Sendable {
 		sampleRate: Int = 48000,
 		numberOfChannels: Int = 2,
 		durationMs: Int = 20,
-		frequency: Double = 440.0
+		frequency: Double = 440.0,
 	) {
 		self.sampleRate = sampleRate
 		self.numberOfChannels = numberOfChannels
@@ -151,7 +151,7 @@ struct TestAudioFrame: AudioFrame, @unchecked Sendable {
 			offsetToData: 0,
 			dataLength: totalBytes,
 			flags: 0,
-			blockBufferOut: &blockBuffer
+			blockBufferOut: &blockBuffer,
 		)
 
 		guard status == kCMBlockBufferNoErr, let buffer = blockBuffer else {
@@ -163,7 +163,7 @@ struct TestAudioFrame: AudioFrame, @unchecked Sendable {
 			with: audioData,
 			blockBuffer: buffer,
 			offsetIntoDestination: 0,
-			dataLength: totalBytes
+			dataLength: totalBytes,
 		)
 
 		guard status == kCMBlockBufferNoErr else {
@@ -182,7 +182,7 @@ struct TestAudioFrame: AudioFrame, @unchecked Sendable {
 			mBytesPerFrame: UInt32(bytesPerSample * numberOfChannels),
 			mChannelsPerFrame: UInt32(numberOfChannels),
 			mBitsPerChannel: UInt32(bytesPerSample * 8),
-			mReserved: 0
+			mReserved: 0,
 		)
 
 		var formatDescription: CMAudioFormatDescription?
@@ -194,7 +194,7 @@ struct TestAudioFrame: AudioFrame, @unchecked Sendable {
 			magicCookieSize: 0,
 			magicCookie: nil,
 			extensions: nil,
-			formatDescriptionOut: &formatDescription
+			formatDescriptionOut: &formatDescription,
 		)
 
 		guard status == noErr, let format = formatDescription else {
@@ -210,7 +210,7 @@ struct TestAudioFrame: AudioFrame, @unchecked Sendable {
 		var timing = CMSampleTimingInfo(
 			duration: CMTime(value: CMTimeValue(numSamples), timescale: CMTimeScale(sampleRate)),
 			presentationTimeStamp: presentationTime,
-			decodeTimeStamp: .invalid
+			decodeTimeStamp: .invalid,
 		)
 
 		let status = CMSampleBufferCreate(
@@ -225,7 +225,7 @@ struct TestAudioFrame: AudioFrame, @unchecked Sendable {
 			sampleTimingArray: &timing,
 			sampleSizeEntryCount: 0,
 			sampleSizeArray: nil,
-			sampleBufferOut: &sampleBuffer
+			sampleBufferOut: &sampleBuffer,
 		)
 
 		guard status == noErr else {
