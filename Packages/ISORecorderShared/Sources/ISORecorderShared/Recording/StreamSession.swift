@@ -392,7 +392,15 @@ final class AudioWriterSession: WriterSession {
 
 		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: outputSettings)
 
-		try super.init(startTime: startTime, name: name, type: .m4a)
+		let fileType: AVFileType
+		switch encodingConfig.format {
+		case .aac:
+			fileType = .m4a
+		case .pcm:
+			fileType = .wav
+		}
+
+		try super.init(startTime: startTime, name: name, type: fileType)
 
 		audioInput.expectsMediaDataInRealTime = true
 		assetWriter.add(audioInput)

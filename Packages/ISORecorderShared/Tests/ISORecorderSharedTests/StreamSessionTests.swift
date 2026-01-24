@@ -68,7 +68,7 @@ struct StreamSessionTests {
 		try await testAudioFormat(.aac(bitrate: 128_000), expectedCodecName: "aac")
 	}
 
-	@Test(.disabled("PCM audio requires .caf or .wav container, but AudioWriterSession uses .m4a"))
+	@Test
 	func pcmAudioFormat() async throws {
 		try await testAudioFormat(.pcm, expectedCodecName: "pcm_s24le")
 	}
@@ -408,11 +408,19 @@ struct StreamSessionTests {
 			await session.stop()
 		}
 
-		let m4aFile = try findOutputFile(in: localTempDir, extension: "m4a")
-		let result = try await FFprobeValidator().probe(m4aFile)
+		let fileExtension: String
+		switch format {
+		case .aac:
+			fileExtension = "m4a"
+		case .pcm:
+			fileExtension = "wav"
+		}
+
+		let audioFile = try findOutputFile(in: localTempDir, extension: fileExtension)
+		let result = try await FFprobeValidator().probe(audioFile)
 
 		#expect(result.streams.first?.codecName == expectedCodecName)
-		#expect(try await FFprobeValidator().validateIntegrity(m4aFile))
+		#expect(try await FFprobeValidator().validateIntegrity(audioFile))
 	}
 
 	private func findOutputFile(in directory: URL, extension ext: String) throws -> URL {
