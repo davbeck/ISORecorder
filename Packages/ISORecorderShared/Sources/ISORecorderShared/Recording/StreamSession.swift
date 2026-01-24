@@ -14,17 +14,6 @@ public actor StreamSession {
 	let connectionID: ConnectionID
 	let frameSource: any FrameSource
 
-	private var lastVideoTime: CMTime = .zero
-	private var lastAudioTime: CMTime = .zero
-
-	private var maxTime: CMTime {
-		max(lastVideoTime, lastAudioTime)
-	}
-
-	private var minTime: CMTime {
-		min(lastVideoTime, lastAudioTime)
-	}
-
 	private var activeItem: String = "" {
 		didSet {
 			guard activeItem != oldValue else { return }
@@ -47,14 +36,27 @@ public actor StreamSession {
 		}
 	}
 
-	nonisolated let info = StreamSessionInfo()
+	// hack to wait until the Task has started running before returning from start
+	private var isRunning = false
+
+	var info = StreamSessionInfo()
+
+	private var infoContinuations: [UUID: AsyncStream<StreamSessionInfo>.Continuation] = [:]
+
+	private var lastVideoTime: CMTime {
+		info.videoInfo?.lastTime ?? .zero
+	}
+
+	private var lastAudioTime: CMTime {
+		info.audioInfo?.lastTime ?? .zero
+	}
 
 	init(
 		connectionID: ConnectionID,
 		frameSource: any FrameSource,
 		activeItem: String,
 		videoEncodingConfig: VideoEncodingConfig,
-		audioEncodingConfig: AudioEncodingConfig,
+		audioEncodingConfig: AudioEncodingConfig
 	) {
 		self.connectionID = connectionID
 		self.frameSource = frameSource
@@ -70,7 +72,43 @@ public actor StreamSession {
 		}
 	}
 
-	func start() {
+	// MARK: - Info
+
+	private func publishInfo() {
+		for continuation in infoContinuations.values {
+			continuation.yield(info)
+		}
+	}
+
+	private func registerInfo(id: UUID, continuation: AsyncStream<StreamSessionInfo>.Continuation) {
+		self.infoContinuations[id] = continuation
+		continuation.yield(info)
+	}
+
+	private func unregisterInfo(id: UUID) {
+		self.infoContinuations[id] = nil
+	}
+
+	nonisolated var infoPublisher: AsyncStream<StreamSessionInfo> {
+		let id = UUID()
+		let (stream, continuation) = AsyncStream<StreamSessionInfo>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+		Task { [self] in
+			await registerInfo(id: id, continuation: continuation)
+		}
+
+		continuation.onTermination = { _ in
+			Task { [self] in
+				await unregisterInfo(id: id)
+			}
+		}
+
+		return stream
+	}
+
+	// MARK: - Running
+
+	func start() async {
 		guard runTask == nil else { return }
 
 		runTask = Task(priority: .high) {
@@ -79,6 +117,10 @@ public actor StreamSession {
 			} catch {
 				log.error(error)
 			}
+		}
+
+		while !isRunning {
+			await Task.yield()
 		}
 	}
 
@@ -93,7 +135,7 @@ public actor StreamSession {
 	func update(
 		activeItem: String,
 		videoEncodingConfig: VideoEncodingConfig,
-		audioEncodingConfig: AudioEncodingConfig,
+		audioEncodingConfig: AudioEncodingConfig
 	) {
 		self.activeItem = activeItem
 
@@ -120,14 +162,17 @@ public actor StreamSession {
 	}
 
 	func run() async throws {
+		defer {
+			audioWriterSession = nil
+			videoWriterSession = nil
+
+			isRunning = false
+		}
+
 		while !Task.isCancelled {
-			// in order to let the audio pre-warm, start after 1 segment interval
-			let startTime = CMTime(seconds: 1, preferredTimescale: 30)
-
-			lastVideoTime = startTime
-			lastAudioTime = startTime
-
 			let frames = frameSource.frames()
+
+			isRunning = true
 
 			for await frame in frames {
 				switch frame {
@@ -139,6 +184,7 @@ public actor StreamSession {
 						}
 
 						let presentationTime = sampleBuffer.outputPresentationTimeStamp
+						let presentationEndTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
 						let sampleRate = frame.sampleRate
 						let numberOfChannels = frame.numberOfChannels
 
@@ -151,21 +197,19 @@ public actor StreamSession {
 								name: activeItem,
 								sampleRate: sampleRate,
 								numberOfChannels: numberOfChannels,
-								encodingConfig: audioEncodingConfig,
+								encodingConfig: audioEncodingConfig
 							)
 							audioWriterSession = writerSession
 
 							if recordingDurationEnabled {
-								await self.info.startAudio(at: presentationTime)
+								self.info.startAudio(at: presentationTime)
 							}
 						}
 
 						try writerSession.appendAudio(sampleBuffer)
 
-						lastAudioTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
-
 						if recordingDurationEnabled {
-							await self.info.updateAudio(at: lastAudioTime)
+							self.info.updateAudio(at: presentationEndTime)
 						}
 					} catch {
 						log.error(error)
@@ -188,12 +232,12 @@ public actor StreamSession {
 								startTime: presentationTime,
 								name: activeItem,
 								size: frame.resolution,
-								encodingConfig: videoEncodingConfig,
+								encodingConfig: videoEncodingConfig
 							)
 							videoWriterSession = writerSession
 
 							if recordingDurationEnabled {
-								await self.info.startVideo(at: presentationTime)
+								self.info.startVideo(at: presentationTime)
 							}
 						}
 
@@ -204,10 +248,8 @@ public actor StreamSession {
 
 						try writerSession.appendVideo(sampleBuffer)
 
-						lastVideoTime = presentationTime
-
 						if recordingDurationEnabled {
-							await self.info.updateVideo(at: lastVideoTime)
+							self.info.updateVideo(at: presentationTime)
 						}
 					} catch {
 						log.error(error)
@@ -215,10 +257,9 @@ public actor StreamSession {
 					}
 				}
 			}
-		}
 
-		audioWriterSession?.stop(at: lastAudioTime)
-		videoWriterSession?.stop(at: lastVideoTime)
+			publishInfo()
+		}
 	}
 }
 
@@ -238,7 +279,7 @@ class WriterSession {
 	init(
 		startTime: CMTime,
 		name: String,
-		type: AVFileType,
+		type: AVFileType
 	) throws {
 		@Dependency(\.date) var date
 		@Shared(.configuration) var configuration
@@ -249,16 +290,16 @@ class WriterSession {
 		let startDate = date.now.formatted(
 			Date.ISO8601FormatStyle(
 				dateSeparator: .dash,
-				timeZone: .autoupdatingCurrent,
+				timeZone: .autoupdatingCurrent
 			)
-			.year().month().day(),
+			.year().month().day()
 		)
 		let time = date.now.formatted(
 			Date.ISO8601FormatStyle(
 				dateSeparator: .dash,
-				timeZone: .autoupdatingCurrent,
+				timeZone: .autoupdatingCurrent
 			)
-			.time(includingFractionalSeconds: true),
+			.time(includingFractionalSeconds: true)
 		)
 		.replacingOccurrences(of: ":", with: ".")
 		let section: String
@@ -274,7 +315,7 @@ class WriterSession {
 
 		try FileManager.default.createDirectory(
 			at: url.deletingLastPathComponent(),
-			withIntermediateDirectories: true,
+			withIntermediateDirectories: true
 		)
 
 		assetWriter = try AVAssetWriter(url: url, fileType: type)
@@ -310,7 +351,7 @@ final class AudioWriterSession: WriterSession {
 		name: String,
 		sampleRate: Int,
 		numberOfChannels: Int,
-		encodingConfig: AudioEncodingConfig,
+		encodingConfig: AudioEncodingConfig
 	) throws {
 		self.sampleRate = sampleRate
 		self.numberOfChannels = numberOfChannels
@@ -397,7 +438,7 @@ final class VideoWriterSession: WriterSession {
 		startTime: CMTime,
 		name: String,
 		size: CGSize,
-		encodingConfig: VideoEncodingConfig,
+		encodingConfig: VideoEncodingConfig
 	) throws {
 		@Feature(.useShortKeyframeInterval) var useShortKeyframeInterval: Bool
 
@@ -447,7 +488,7 @@ final class VideoWriterSession: WriterSession {
 
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
-			outputSettings: outputSettings,
+			outputSettings: outputSettings
 		)
 
 		try super.init(startTime: startTime, name: name, type: .mov)

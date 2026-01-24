@@ -4,34 +4,40 @@ import Foundation
 import Observation
 import Synchronization
 
-@MainActor
-@Observable
-final class StreamSessionInfo {
+struct StreamSessionInfo {
 	// MARK: - Storage
 
 	var videoInfo: StreamSessionWriterInfo?
 	var audioInfo: StreamSessionWriterInfo?
 
-	nonisolated init() {}
+	init() {}
 
-	func startVideo(at presentationTime: CMTime) {
+	mutating func startVideo(at presentationTime: CMTime) {
 		videoInfo = .init(
-			startTime: presentationTime,
+			startTime: presentationTime
 		)
 	}
 
-	func updateVideo(at presentationTime: CMTime) {
+	mutating func updateVideo(at presentationTime: CMTime) {
 		videoInfo?.lastTime = presentationTime
 	}
 
-	func startAudio(at presentationTime: CMTime) {
+	mutating func startAudio(at presentationTime: CMTime) {
 		audioInfo = .init(
-			startTime: presentationTime,
+			startTime: presentationTime
 		)
 	}
 
-	func updateAudio(at presentationTime: CMTime) {
+	mutating func updateAudio(at presentationTime: CMTime) {
 		audioInfo?.lastTime = presentationTime
+	}
+
+	private var maxTime: CMTime {
+		max(videoInfo?.lastTime ?? .zero, audioInfo?.lastTime ?? .zero)
+	}
+
+	private var minTime: CMTime {
+		min(videoInfo?.lastTime ?? .zero, audioInfo?.lastTime ?? .zero)
 	}
 
 	var duration: Duration? {

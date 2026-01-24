@@ -1,3 +1,4 @@
+import CoreMedia
 import Dependencies
 import NDI
 import Sharing
@@ -14,7 +15,7 @@ struct SourcesView: View {
 				columns: [
 					GridItem(.adaptive(minimum: 350, maximum: 800), spacing: 20),
 				],
-				spacing: 20,
+				spacing: 20
 			) {
 				ForEach(sources) { source in
 					SourceView(source: source)
@@ -31,6 +32,8 @@ struct SourceView: View {
 
 	var source: SourceManager
 
+	@State private var duration: Duration?
+
 	var body: some View {
 		VStack(alignment: .leading) {
 			VStack(alignment: .leading) {
@@ -38,7 +41,16 @@ struct SourceView: View {
 					.font(.headline)
 
 				if recordingDurationEnabled {
-					RecorderInfoView(duration: source.recorder?.info.duration)
+					RecorderInfoView(duration: duration)
+						.task(id: source.recorder.map { ObjectIdentifier($0) }) {
+							guard let recorder = source.recorder else {
+								self.duration = nil
+								return
+							}
+							for await info in recorder.infoPublisher {
+								self.duration = info.duration
+							}
+						}
 				}
 			}
 			.padding(.horizontal)

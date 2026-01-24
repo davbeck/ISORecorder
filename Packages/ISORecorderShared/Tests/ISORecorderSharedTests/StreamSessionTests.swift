@@ -6,7 +6,11 @@ import Synchronization
 import Testing
 @testable import ISORecorderShared
 
-@Suite("StreamSession", .serialized)
+@Suite(
+	"StreamSession",
+	.serialized,
+	.timeLimit(.minutes(5))
+)
 struct StreamSessionTests {
 	@Shared(.configuration) var configuration
 
@@ -87,13 +91,10 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig(format: .aac(bitrate: 128_000)),
+				audioEncodingConfig: AudioEncodingConfig(format: .aac(bitrate: 128_000))
 			)
 
 			await session.start()
-
-			// Wait for the async task to start and register its frame listener
-			await Task.megaYield()
 
 			// Send video and audio frames starting at 1 second
 			for i in 0 ..< 30 {
@@ -106,7 +107,13 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			await Task.megaYield()
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 59, timescale: 30) })
+			_ = await session.infoPublisher
+				.compactMap { $0.audioInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 75840, timescale: 48000) })
+
 			await session.stop()
 		}
 
@@ -153,13 +160,10 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig(),
+				audioEncodingConfig: AudioEncodingConfig()
 			)
 
 			await session.start()
-
-			// Wait for the async task to start and register its frame listener
-			await Task.megaYield()
 
 			// Send first batch of frames
 			for i in 0 ..< 15 {
@@ -167,8 +171,9 @@ struct StreamSessionTests {
 				mockSource.send(.video(TestVideoFrame(presentationTime: time)))
 			}
 
-			// Wait for encoding to complete
-			await Task.megaYield()
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 44, timescale: 30) })
 
 			// Chop to create a new file
 			await session.chop()
@@ -179,7 +184,10 @@ struct StreamSessionTests {
 				mockSource.send(.video(TestVideoFrame(presentationTime: time)))
 			}
 
-			await Task.megaYield()
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 59, timescale: 30) })
+
 			await session.stop()
 		}
 
@@ -210,13 +218,10 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig(),
+				audioEncodingConfig: AudioEncodingConfig()
 			)
 
 			await session.start()
-
-			// Wait for the async task to start and register its frame listener
-			await Task.megaYield()
 
 			let frameCount = 60
 
@@ -226,8 +231,10 @@ struct StreamSessionTests {
 				mockSource.send(.video(TestVideoFrame(presentationTime: time)))
 			}
 
-			// Wait for encoding to complete
-			await Task.megaYield()
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 89, timescale: 30) })
+
 			await session.stop()
 		}
 
@@ -266,36 +273,39 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig(),
+				audioEncodingConfig: AudioEncodingConfig()
 			)
 
 			await session.start()
-
-			// Wait for the async task to start and register its frame listener
-			await Task.megaYield()
 
 			// Send frames at 1920x1080
 			for i in 0 ..< 15 {
 				let time = CMTime(value: CMTimeValue(30 + i), timescale: 30)
 				mockSource.send(.video(TestVideoFrame(
 					presentationTime: time,
-					resolution: CGSize(width: 1920, height: 1080),
+					resolution: CGSize(width: 1920, height: 1080)
 				)))
 			}
 
 			// Wait for encoding to complete
-			await Task.megaYield()
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 44, timescale: 30) })
 
 			// Change resolution to 1280x720
 			for i in 15 ..< 30 {
 				let time = CMTime(value: CMTimeValue(30 + i), timescale: 30)
 				mockSource.send(.video(TestVideoFrame(
 					presentationTime: time,
-					resolution: CGSize(width: 1280, height: 720),
+					resolution: CGSize(width: 1280, height: 720)
 				)))
 			}
 
-			await Task.megaYield()
+			// Wait for encoding to complete
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 59, timescale: 30) })
+
 			await session.stop()
 		}
 
@@ -337,13 +347,10 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: codec, quality: .constantMedium),
-				audioEncodingConfig: AudioEncodingConfig(),
+				audioEncodingConfig: AudioEncodingConfig()
 			)
 
 			await session.start()
-
-			// Wait for the async task to start and register its frame listener
-			await Task.megaYield()
 
 			// Send 30 frames starting at 1 second
 			for i in 0 ..< 30 {
@@ -352,7 +359,10 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			await Task.megaYield()
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 59, timescale: 30) })
+
 			await session.stop()
 		}
 
@@ -379,13 +389,10 @@ struct StreamSessionTests {
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(),
-				audioEncodingConfig: AudioEncodingConfig(format: format),
+				audioEncodingConfig: AudioEncodingConfig(format: format)
 			)
 
 			await session.start()
-
-			// Wait for the async task to start and register its frame listener
-			await Task.megaYield()
 
 			// Send audio frames starting at 1 second (48000 samples = 1s at 48kHz)
 			for i in 0 ..< 50 {
@@ -394,7 +401,10 @@ struct StreamSessionTests {
 			}
 
 			// Wait for encoding to complete
-			await Task.megaYield()
+			_ = await session.infoPublisher
+				.compactMap { $0.audioInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 95040, timescale: 48000) })
+
 			await session.stop()
 		}
 
@@ -419,7 +429,7 @@ struct StreamSessionTests {
 		if let enumerator = FileManager.default.enumerator(
 			at: directory,
 			includingPropertiesForKeys: [.isRegularFileKey],
-			options: [.skipsHiddenFiles],
+			options: [.skipsHiddenFiles]
 		) {
 			for case let fileURL as URL in enumerator {
 				if fileURL.pathExtension.lowercased() == ext.lowercased() {
