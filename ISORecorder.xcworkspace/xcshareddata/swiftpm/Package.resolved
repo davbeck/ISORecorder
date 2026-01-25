@@ -1,5 +1,5 @@
 {
-  "originHash" : "32cd345b5c9c9d402bff4da865ca1bc1d1e8df32a414bf39dda9f7d1302f0d3c",
+  "originHash" : "b5c677d118619ea25a1b5e67c5c5200550d697b4e4fe18a5720b2fd48d2e181d",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -114,7 +114,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-ndi.git",
       "state" : {
-        "revision" : "4b22d278a29162d289bef964cc1dbaacf4a39a1d"
+        "revision" : "2fcbd2cccff7d1bfe7bd9dbf9a5dcf2f6cb7b55b"
       }
     },
     {

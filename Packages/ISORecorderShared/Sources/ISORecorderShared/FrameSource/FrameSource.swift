@@ -10,6 +10,7 @@ public enum Frame: Sendable {
 
 public protocol VideoFrame: Sendable {
 	var presentationTime: CMTime { get }
+	var duration: CMTime { get }
 	var resolution: CGSize { get }
 	var sampleBuffer: CMSampleBuffer? { get }
 }

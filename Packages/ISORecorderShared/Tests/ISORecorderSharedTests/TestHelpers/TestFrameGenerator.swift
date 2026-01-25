@@ -7,6 +7,7 @@ import CoreMedia
 struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 	let presentationTime: CMTime
 	let resolution: CGSize
+	let duration: CMTime
 	private let pixelBuffer: CVPixelBuffer
 
 	/// Creates a test video frame with a solid color.
@@ -19,12 +20,14 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 	init(
 		presentationTime: CMTime,
 		resolution: CGSize = CGSize(width: 1920, height: 1080),
+		duration: CMTime = CMTime(value: 1, timescale: 30),
 		red: UInt8 = 128,
 		green: UInt8 = 128,
 		blue: UInt8 = 128,
 	) {
 		self.presentationTime = presentationTime
 		self.resolution = resolution
+		self.duration = duration
 
 		var pixelBuffer: CVPixelBuffer?
 		let status = CVPixelBufferCreate(

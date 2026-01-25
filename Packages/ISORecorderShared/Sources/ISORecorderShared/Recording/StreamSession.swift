@@ -9,8 +9,6 @@ import Sharing
 import VideoToolbox
 
 public actor StreamSession {
-	@Feature(.recordingDuration) private var recordingDurationEnabled
-
 	let connectionID: ConnectionID
 	let frameSource: any FrameSource
 
@@ -203,16 +201,12 @@ public actor StreamSession {
 							)
 							audioWriterSession = writerSession
 
-							if recordingDurationEnabled {
-								self.info.startAudio(at: presentationTime)
-							}
+							self.info.startAudio(at: presentationTime)
 						}
 
 						try writerSession.appendAudio(sampleBuffer)
 
-						if recordingDurationEnabled {
-							self.info.updateAudio(at: presentationEndTime)
-						}
+						self.info.updateAudio(at: presentationEndTime)
 					} catch {
 						log.error(error)
 						audioWriterSession = nil
@@ -220,6 +214,7 @@ public actor StreamSession {
 				case let .video(frame):
 					do {
 						let presentationTime = frame.presentationTime
+						let presentationEndTime = presentationTime + frame.duration
 
 						if presentationTime < lastVideoTime {
 							log.debug("video frame too soon, skipping")
@@ -238,9 +233,7 @@ public actor StreamSession {
 							)
 							videoWriterSession = writerSession
 
-							if recordingDurationEnabled {
-								self.info.startVideo(at: presentationTime)
-							}
+							self.info.startVideo(at: presentationTime)
 						}
 
 						guard let sampleBuffer = frame.sampleBuffer else {
@@ -250,9 +243,7 @@ public actor StreamSession {
 
 						try writerSession.appendVideo(sampleBuffer)
 
-						if recordingDurationEnabled {
-							self.info.updateVideo(at: presentationTime)
-						}
+						self.info.updateVideo(at: presentationEndTime)
 					} catch {
 						log.error(error)
 						videoWriterSession = nil

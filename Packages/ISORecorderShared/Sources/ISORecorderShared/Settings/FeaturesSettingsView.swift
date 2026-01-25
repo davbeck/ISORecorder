@@ -39,8 +39,6 @@ struct FeatureToggle: View {
 				Text("Video previews enabled")
 			case .audioMeters:
 				Text("Audio meters enabled")
-			case .recordingDuration:
-				Text("Show recording duration")
 			}
 		}
 	}

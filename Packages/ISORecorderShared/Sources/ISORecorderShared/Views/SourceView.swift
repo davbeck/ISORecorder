@@ -28,7 +28,6 @@ struct SourcesView: View {
 struct SourceView: View {
 	@Feature(.videoPreviews) var videoPreviewsEnabled: Bool
 	@Feature(.audioMeters) var audioMetersEnabled: Bool
-	@Feature(.recordingDuration) private var recordingDurationEnabled
 
 	var source: SourceManager
 
@@ -40,18 +39,16 @@ struct SourceView: View {
 				Text(source.name)
 					.font(.headline)
 
-				if recordingDurationEnabled {
-					RecorderInfoView(duration: duration)
-						.task(id: source.recorder.map { ObjectIdentifier($0) }) {
-							guard let recorder = source.recorder else {
-								self.duration = nil
-								return
-							}
-							for await info in recorder.infoPublisher {
-								self.duration = info.duration
-							}
+				RecorderInfoView(duration: duration)
+					.task(id: source.recorder.map { ObjectIdentifier($0) }) {
+						guard let recorder = source.recorder else {
+							self.duration = nil
+							return
 						}
-				}
+						for await info in recorder.infoPublisher {
+							self.duration = info.duration
+						}
+					}
 			}
 			.padding(.horizontal)
 			.padding(.top)
