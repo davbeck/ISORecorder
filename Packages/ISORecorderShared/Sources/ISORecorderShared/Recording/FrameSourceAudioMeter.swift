@@ -1,25 +1,44 @@
 import Accelerate
 import Algorithms
 import CoreMedia
+import Dependencies
 import Foundation
 import Observation
 
 @MainActor
 @Observable
 final class FrameSourceAudioMeter {
+	@ObservationIgnored
+	@Dependency(\.date) private var date
+
 	let source: any FrameSource
 
 	let peakHoldTimeframe: CMTime
 
 	private var _channelLevelsDB: [[(time: CMTime, level: Float)]] = []
 
+	/// Tracks when we last received a frame, used to detect stale levels when source disconnects
+	private var lastUpdateTime: Date?
+
+	/// Returns true if we haven't received frames for longer than the peak hold timeframe
+	private var isStale: Bool {
+		guard let lastUpdateTime else { return true }
+		return date.now.timeIntervalSince(lastUpdateTime) > peakHoldTimeframe.seconds
+	}
+
 	// one level per channel
 	var channelLevelsDB: [Float?] {
-		_channelLevelsDB.map { $0.last?.level }
+		guard !isStale else {
+			return _channelLevelsDB.map { _ in nil }
+		}
+		return _channelLevelsDB.map { $0.last?.level }
 	}
 
 	var peakLevelsDB: [Float?] {
-		_channelLevelsDB.map {
+		guard !isStale else {
+			return _channelLevelsDB.map { _ in nil }
+		}
+		return _channelLevelsDB.map {
 			$0.map(\.level).max()
 		}
 	}
@@ -42,6 +61,8 @@ final class FrameSourceAudioMeter {
 
 				async let _levels = computeChannelLevelsDB(from: sampleBuffer)
 				let levels = await _levels
+
+				self.lastUpdateTime = date.now
 
 				for (index, level) in levels.indexed() {
 					var history: [(time: CMTime, level: Float)]
@@ -206,6 +227,7 @@ extension FrameSourceAudioMeter {
 	static func preview(level: Float = -13, maxHold: Float = -4, channels: Int = 2) -> Self {
 		let meter = Self(source: MockFrameSource())
 
+		meter.lastUpdateTime = meter.date.now
 		let maxTime = CMTime(seconds: 0, preferredTimescale: 90)
 		let time = CMTime(seconds: 1, preferredTimescale: 90)
 		meter._channelLevelsDB = .init(
@@ -252,6 +274,7 @@ extension FrameSourceAudioMeter {
 	static func previewAnimated(channels: Int = 2) -> Self {
 		let meter = Self(source: MockFrameSource())
 		meter._channelLevelsDB = Array(repeating: [], count: channels)
+		meter.lastUpdateTime = meter.date.now
 
 		Task { [weak meter] in
 			var baseDB: Float = -45
@@ -259,6 +282,7 @@ extension FrameSourceAudioMeter {
 			while let meter {
 				baseDB = max(min(baseDB + Float.random(in: -1 ... 1), 0), -60)
 
+				meter.lastUpdateTime = meter.date.now
 				for channel in 0 ..< channels {
 					meter._channelLevelsDB[channel].append((.init(seconds: 0, preferredTimescale: 90), baseDB + Float.random(in: -1 ... 1)))
 					meter._channelLevelsDB[channel] = meter._channelLevelsDB[channel].suffix(90 * 2)

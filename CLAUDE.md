@@ -105,6 +105,10 @@ struct MyTests {
 
 For testing observation changes, use `RunLoop.main.run(until: Date())` to yield to the run loop after mutating `@Observable` mock properties.
 
+Always use `@Dependencies` for thinks like timers (`\.continuousClock`) and the current time (`\.date`).
+
+Do not use `Task.sleep` or any other real time timers. You can use `Task.megaYield()` to wait for a task to start running.
+
 ## Experimenting
 
 You can build and run the app and then start and stop recording using `PUT http://localhost:8765/recording/start` and `PUT http://localhost:8765/recording/stop`.
