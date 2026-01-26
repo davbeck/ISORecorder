@@ -13,6 +13,10 @@ final class SourceDetailCoordinator {
 		self.id = id
 	}
 
+	var source: Source? {
+		configuration.sources[id: id]
+	}
+
 	var defaultName: String {
 		configuration.sources[id: id]?.defaultName ?? ""
 	}
@@ -60,6 +64,37 @@ final class SourceDetailCoordinator {
 			}
 		}
 	}
+
+	var avDeviceFormatConfig: AVDeviceFormatConfig {
+		get {
+			configuration.sources[id: id]?.avDeviceFormatConfig ?? .init()
+		}
+		set {
+			$configuration.withLock {
+				$0.sources[id: id]?.avDeviceFormatConfig = newValue
+			}
+		}
+	}
+
+	/// Returns the AVCaptureDevice for video/audio device sources, nil for NDI
+	var captureDevice: AVCaptureDevice? {
+		guard let source = configuration.sources[id: id] else { return nil }
+		switch source.connectionType {
+		case .ndi:
+			return nil
+		case let .videoDevice(id), let .audioDevice(id):
+			return AVCaptureDevice(uniqueID: id)
+		}
+	}
+
+	/// Returns true if this source is a video device (not NDI or audio-only)
+	var isVideoDevice: Bool {
+		guard let source = configuration.sources[id: id] else { return false }
+		if case .videoDevice = source.connectionType {
+			return true
+		}
+		return false
+	}
 }
 
 struct SourceDetailView: View {
@@ -82,6 +117,15 @@ struct _SourceDetailView: View {
 		ScrollView {
 			Form {
 				TextField("Name", text: $coordinator.customName, prompt: Text(coordinator.defaultName))
+
+				if coordinator.isVideoDevice {
+					Section("Capture") {
+						AVDeviceFormatPicker(
+							config: $coordinator.avDeviceFormatConfig,
+							device: coordinator.captureDevice,
+						)
+					}
+				}
 
 				Section("Video") {
 					VideoCodecPicker(codec: $coordinator.videoCodec)

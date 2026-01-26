@@ -30,6 +30,78 @@ public enum ConnectionID: Codable, Equatable, Hashable, Sendable {
 	}
 }
 
+/// Configuration for AVCaptureDevice format selection
+public struct AVDeviceFormatConfig: Codable, Hashable, Sendable {
+	/// How to select the device format
+	public enum Mode: Codable, Hashable, Sendable {
+		/// Automatically select the highest resolution format
+		case highest
+		/// Select a specific format by dimensions and frame rate
+		case specific(width: Int, height: Int, frameRate: Double)
+	}
+
+	public var mode: Mode
+
+	public init(mode: Mode = .highest) {
+		self.mode = mode
+	}
+
+	/// Selects the best matching format from available formats
+	public func selectFormat(from formats: [AVCaptureDevice.Format]) -> AVCaptureDevice.Format? {
+		guard !formats.isEmpty else { return nil }
+
+		switch mode {
+		case .highest:
+			// Select highest resolution, preferring landscape (width >= height) over square/portrait
+			return formats.max { a, b in
+				let aRes = a.formatDescription.dimensions
+				let bRes = b.formatDescription.dimensions
+
+				// Prefer landscape formats (width >= height) over square/portrait
+				let aIsLandscape = aRes.width >= aRes.height
+				let bIsLandscape = bRes.width >= bRes.height
+				if aIsLandscape != bIsLandscape {
+					return bIsLandscape
+				}
+
+				// Then by total pixel count
+				let aPixels = Int(aRes.width) * Int(aRes.height)
+				let bPixels = Int(bRes.width) * Int(bRes.height)
+				if aPixels != bPixels {
+					return aPixels < bPixels
+				}
+
+				// Then by frame rate
+				let aFrameRate = a.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
+				let bFrameRate = b.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
+				return aFrameRate < bFrameRate
+			}
+
+		case let .specific(width, height, frameRate):
+			// Find exact match or closest match
+			return formats.min { a, b in
+				let aRes = a.formatDescription.dimensions
+				let bRes = b.formatDescription.dimensions
+
+				let aWidthDiff = abs(Int(aRes.width) - width)
+				let aHeightDiff = abs(Int(aRes.height) - height)
+				let aFrameRate = a.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
+				let aFrameRateDiff = abs(aFrameRate - frameRate)
+
+				let bWidthDiff = abs(Int(bRes.width) - width)
+				let bHeightDiff = abs(Int(bRes.height) - height)
+				let bFrameRate = b.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
+				let bFrameRateDiff = abs(bFrameRate - frameRate)
+
+				// Prioritize resolution match, then frame rate
+				let aScore = aWidthDiff + aHeightDiff + Int(aFrameRateDiff)
+				let bScore = bWidthDiff + bHeightDiff + Int(bFrameRateDiff)
+				return aScore < bScore
+			}
+		}
+	}
+}
+
 /// A configured recording source with optional custom naming
 public struct Source: Codable, Identifiable, Hashable, Sendable {
 	/// Unique identifier for this source configuration (stable across renames)
@@ -46,6 +118,9 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 	var videoEncodingConfig: VideoEncodingConfig
 	var audioEncodingConfig: AudioEncodingConfig
 
+	/// Format configuration for AV capture devices (ignored for NDI sources)
+	var avDeviceFormatConfig: AVDeviceFormatConfig
+
 	public init(
 		id: UUID = UUID(),
 		connectionType: ConnectionID,
@@ -54,6 +129,7 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 		videoCodec: AVVideoCodecType? = nil,
 		videoEncodingConfig: VideoEncodingConfig = .init(),
 		audioEncodingConfig: AudioEncodingConfig = .init(),
+		avDeviceFormatConfig: AVDeviceFormatConfig = .init(),
 	) {
 		self.id = id
 		self.connectionType = connectionType
@@ -61,6 +137,7 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 		self.defaultName = defaultName
 		self.videoEncodingConfig = videoEncodingConfig
 		self.audioEncodingConfig = audioEncodingConfig
+		self.avDeviceFormatConfig = avDeviceFormatConfig
 	}
 
 	/// Creates an NDI source configuration

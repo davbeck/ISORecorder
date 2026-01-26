@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 @testable import ISORecorderShared
@@ -34,5 +35,63 @@ struct SourceTests {
 		#expect(decoded.connectionType == original.connectionType)
 		#expect(decoded.customName == original.customName)
 		#expect(decoded.defaultName == original.defaultName)
+	}
+
+	@Test func sourceWithAVDeviceFormatConfig() throws {
+		var source = Source.ndi("Test")
+		source.avDeviceFormatConfig = AVDeviceFormatConfig(mode: .specific(width: 1920, height: 1080, frameRate: 30))
+
+		let encoder = JSONEncoder()
+		let data = try encoder.encode(source)
+
+		let decoder = JSONDecoder()
+		let decoded = try decoder.decode(Source.self, from: data)
+
+		#expect(decoded.avDeviceFormatConfig.mode == .specific(width: 1920, height: 1080, frameRate: 30))
+	}
+
+	@Test func avDeviceFormatConfigDefaultsToHighest() {
+		let config = AVDeviceFormatConfig()
+		#expect(config.mode == .highest)
+	}
+
+	@Test func avDeviceFormatConfigRoundTripEncoding() throws {
+		let original = AVDeviceFormatConfig(mode: .specific(width: 3840, height: 2160, frameRate: 60))
+
+		let encoder = JSONEncoder()
+		let data = try encoder.encode(original)
+
+		let decoder = JSONDecoder()
+		let decoded = try decoder.decode(AVDeviceFormatConfig.self, from: data)
+
+		#expect(decoded.mode == original.mode)
+	}
+
+	@Test func avDeviceFormatConfigSelectsHighestResolution() {
+		let config = AVDeviceFormatConfig(mode: .highest)
+
+		// Test with actual device if available
+		if let device = AVCaptureDevice.default(for: .video),
+		   let selectedFormat = config.selectFormat(from: device.formats)
+		{
+			// Verify it selected a format
+			let dims = selectedFormat.formatDescription.dimensions
+			#expect(dims.width > 0)
+			#expect(dims.height > 0)
+
+			// Verify it's a landscape format (width >= height)
+			#expect(dims.width >= dims.height, "Selected format should be landscape orientation")
+
+			// Verify no other landscape format has higher resolution
+			let selectedPixels = Int(dims.width) * Int(dims.height)
+			for format in device.formats {
+				let otherDims = format.formatDescription.dimensions
+				// Only compare against other landscape formats
+				if otherDims.width >= otherDims.height {
+					let otherPixels = Int(otherDims.width) * Int(otherDims.height)
+					#expect(selectedPixels >= otherPixels, "Selected format should have highest resolution among landscape formats")
+				}
+			}
+		}
 	}
 }

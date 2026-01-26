@@ -33,7 +33,11 @@ actor AVDeviceFrameSource: FrameSource {
 		self.hasAudio = device.hasMediaType(.audio)
 		self.hasVideo = device.hasMediaType(.video)
 
+		let formatConfig = source.avDeviceFormatConfig
+
 		do {
+			captureSession.beginConfiguration()
+
 			let captureDeviceInput = try AVCaptureDeviceInput(device: device)
 			if captureSession.canAddInput(captureDeviceInput) {
 				captureSession.addInput(captureDeviceInput)
@@ -41,20 +45,54 @@ actor AVDeviceFrameSource: FrameSource {
 				fatalError()
 			}
 
-			captureAudioOutput.setSampleBufferDelegate(
-				delegate,
-				queue: delegate.queue,
-			)
-			captureSession.addOutput(captureAudioOutput)
+			if device.hasMediaType(.audio) {
+				captureAudioOutput.setSampleBufferDelegate(
+					delegate,
+					queue: delegate.queue,
+				)
+				captureSession.addOutput(captureAudioOutput)
+			}
 
-			captureVideoOutput.setSampleBufferDelegate(
-				delegate,
-				queue: delegate.queue,
-			)
-			captureSession.addOutput(captureVideoOutput)
+			if device.hasMediaType(.video) {
+				captureVideoOutput.setSampleBufferDelegate(
+					delegate,
+					queue: delegate.queue,
+				)
+				captureSession.addOutput(captureVideoOutput)
+			}
 
+			captureSession.commitConfiguration()
 			captureSession.startRunning()
+
+			// Configure device format AFTER the session starts
+			// On macOS, the session applies its preset during startRunning(),
+			// so we must set the format afterwards to override it
+			if device.hasMediaType(.video) {
+				try device.lockForConfiguration()
+
+				if let selectedFormat = formatConfig.selectFormat(from: device.formats) {
+					log.debug("AVDeviceFrameSource: Selecting format \(selectedFormat.formatDescription.dimensions.width)x\(selectedFormat.formatDescription.dimensions.height) (mode: \(formatConfig.mode))")
+
+					device.activeFormat = selectedFormat
+
+					// Set frame rate to the maximum supported by this format
+					if let maxFrameRateRange = selectedFormat.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
+						device.activeVideoMinFrameDuration = maxFrameRateRange.minFrameDuration
+						device.activeVideoMaxFrameDuration = maxFrameRateRange.minFrameDuration
+						log.debug("AVDeviceFrameSource: Set frame rate to \(maxFrameRateRange.maxFrameRate) fps")
+					}
+				} else {
+					log.warning("AVDeviceFrameSource: No format selected, using device default")
+				}
+
+				device.unlockForConfiguration()
+
+				// Log the actual active format after configuration
+				let finalDims = device.activeFormat.formatDescription.dimensions
+				log.info("AVDeviceFrameSource: Final format is \(finalDims.width)x\(finalDims.height)")
+			}
 		} catch {
+			log.error("AVDeviceFrameSource: Failed to configure device: \(error)")
 			return nil
 		}
 	}
