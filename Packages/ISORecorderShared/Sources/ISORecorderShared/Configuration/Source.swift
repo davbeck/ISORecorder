@@ -117,9 +117,21 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 
 	var videoEncodingConfig: VideoEncodingConfig
 	var audioEncodingConfig: AudioEncodingConfig
+	var recordingOutputMode: RecordingOutputMode
 
 	/// Format configuration for AV capture devices (ignored for NDI sources)
 	var avDeviceFormatConfig: AVDeviceFormatConfig
+
+	private enum CodingKeys: String, CodingKey {
+		case id
+		case connectionType
+		case customName
+		case defaultName
+		case videoEncodingConfig
+		case audioEncodingConfig
+		case recordingOutputMode
+		case avDeviceFormatConfig
+	}
 
 	public init(
 		id: UUID = UUID(),
@@ -129,6 +141,7 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 		videoCodec: AVVideoCodecType? = nil,
 		videoEncodingConfig: VideoEncodingConfig = .init(),
 		audioEncodingConfig: AudioEncodingConfig = .init(),
+		recordingOutputMode: RecordingOutputMode = .default,
 		avDeviceFormatConfig: AVDeviceFormatConfig = .init(),
 	) {
 		self.id = id
@@ -137,7 +150,21 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 		self.defaultName = defaultName
 		self.videoEncodingConfig = videoEncodingConfig
 		self.audioEncodingConfig = audioEncodingConfig
+		self.recordingOutputMode = recordingOutputMode
 		self.avDeviceFormatConfig = avDeviceFormatConfig
+	}
+
+	public init(from decoder: any Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+
+		self.id = try container.decode(UUID.self, forKey: .id)
+		self.connectionType = try container.decode(ConnectionID.self, forKey: .connectionType)
+		self.customName = try container.decode(String.self, forKey: .customName)
+		self.defaultName = try container.decode(String.self, forKey: .defaultName)
+		self.videoEncodingConfig = try container.decodeIfPresent(VideoEncodingConfig.self, forKey: .videoEncodingConfig) ?? .init()
+		self.audioEncodingConfig = try container.decodeIfPresent(AudioEncodingConfig.self, forKey: .audioEncodingConfig) ?? .init()
+		self.recordingOutputMode = try container.decodeIfPresent(RecordingOutputMode.self, forKey: .recordingOutputMode) ?? .default
+		self.avDeviceFormatConfig = try container.decodeIfPresent(AVDeviceFormatConfig.self, forKey: .avDeviceFormatConfig) ?? .init()
 	}
 
 	/// Creates an NDI source configuration
@@ -161,6 +188,15 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 		}
 
 		return defaultName
+	}
+}
+
+public enum RecordingOutputMode: Codable, Hashable, Sendable {
+	case separateFiles
+	case combinedAudioVideo
+
+	public static var `default`: Self {
+		.separateFiles
 	}
 }
 

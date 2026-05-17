@@ -85,6 +85,7 @@ struct StreamSessionTests {
 
 		await withDependencies {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
 			let session = StreamSession(
 				connectionID: .ndi(name: "Test"),
@@ -134,6 +135,133 @@ struct StreamSessionTests {
 	}
 
 	@Test
+	func combinedVideoAndAudioUsesSingleMovieFile() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		$configuration.withLock { $0.recordingDirectory = localTempDir }
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(format: .aac(bitrate: 128_000)),
+				recordingOutputMode: .combinedAudioVideo,
+			)
+
+			await session.start()
+
+			// Audio intentionally arrives before video so the combined writer has to hold
+			// boundary samples until both asset-writer inputs can be configured.
+			for i in 0 ..< 30 {
+				let audioTime = CMTime(value: CMTimeValue(48000 + i * 960), timescale: 48000)
+				mockSource.send(.audio(TestAudioFrame(presentationTime: audioTime)))
+
+				let videoTime = CMTime(value: CMTimeValue(30 + i), timescale: 30)
+				mockSource.send(.video(TestVideoFrame(presentationTime: videoTime)))
+			}
+
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 59, timescale: 30) })
+			_ = await session.infoPublisher
+				.compactMap { $0.audioInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 75840, timescale: 48000) })
+
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		let m4aFiles = try findAllOutputFiles(in: localTempDir, extension: "m4a")
+		#expect(movFiles.count == 1)
+		#expect(m4aFiles.isEmpty)
+
+		let validator = FFprobeValidator()
+		let result = try await validator.probe(#require(movFiles.first))
+		#expect(result.streams.contains { $0.codecType == "video" && $0.codecName == "h264" })
+		#expect(result.streams.contains { $0.codecType == "audio" && $0.codecName == "aac" })
+		#expect(try await validator.validateIntegrity(#require(movFiles.first)))
+	}
+
+	@Test
+	func combinedChopBuffersLeadingAudioIntoNewMovieFile() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		$configuration.withLock { $0.recordingDirectory = localTempDir }
+
+		let dateCounter = Mutex<Int>(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+
+		await withDependencies {
+			$0.date = DateGenerator {
+				let offset = dateCounter.withLock { value -> Int in
+					let current = value
+					value += 1
+					return current
+				}
+				return baseDate.addingTimeInterval(Double(offset))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(format: .aac(bitrate: 128_000)),
+				recordingOutputMode: .combinedAudioVideo,
+			)
+
+			await session.start()
+
+			for i in 0 ..< 15 {
+				let videoTime = CMTime(value: CMTimeValue(30 + i), timescale: 30)
+				mockSource.send(.video(TestVideoFrame(presentationTime: videoTime)))
+
+				let audioTime = CMTime(value: CMTimeValue(48000 + i * 960), timescale: 48000)
+				mockSource.send(.audio(TestAudioFrame(presentationTime: audioTime)))
+			}
+
+			await Task.megaYield()
+
+			await session.chop()
+
+			for i in 15 ..< 30 {
+				let audioTime = CMTime(value: CMTimeValue(48000 + i * 960), timescale: 48000)
+				mockSource.send(.audio(TestAudioFrame(presentationTime: audioTime)))
+
+				let videoTime = CMTime(value: CMTimeValue(30 + i), timescale: 30)
+				mockSource.send(.video(TestVideoFrame(presentationTime: videoTime)))
+			}
+
+			await Task.megaYield()
+
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		let m4aFiles = try findAllOutputFiles(in: localTempDir, extension: "m4a")
+		#expect(movFiles.count == 2)
+		#expect(m4aFiles.isEmpty)
+
+		let validator = FFprobeValidator()
+		for file in movFiles {
+			let result = try await validator.probe(file)
+			#expect(result.streams.contains { $0.codecType == "video" && $0.codecName == "h264" })
+			#expect(result.streams.contains { $0.codecType == "audio" && $0.codecName == "aac" })
+			#expect(try await validator.validateIntegrity(file))
+		}
+	}
+
+	@Test
 	func chopCreatesNewFiles() async throws {
 		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -154,6 +282,7 @@ struct StreamSessionTests {
 				}
 				return baseDate.addingTimeInterval(Double(offset))
 			}
+			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
 			let session = StreamSession(
 				connectionID: .ndi(name: "Test"),
@@ -212,6 +341,7 @@ struct StreamSessionTests {
 
 		await withDependencies {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
 			let session = StreamSession(
 				connectionID: .ndi(name: "Test"),
@@ -267,6 +397,7 @@ struct StreamSessionTests {
 				}
 				return baseDate.addingTimeInterval(Double(offset))
 			}
+			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
 			let session = StreamSession(
 				connectionID: .ndi(name: "Test"),
@@ -341,6 +472,7 @@ struct StreamSessionTests {
 
 		await withDependencies {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
 			let session = StreamSession(
 				connectionID: .ndi(name: "Test"),
@@ -383,6 +515,7 @@ struct StreamSessionTests {
 
 		await withDependencies {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
 			let session = StreamSession(
 				connectionID: .ndi(name: "Test"),

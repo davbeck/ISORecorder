@@ -147,6 +147,7 @@ final class RecordingManager: RecordingManagerProtocol {
 								activeItem: activeItem,
 								videoEncodingConfig: source.videoEncodingConfig,
 								audioEncodingConfig: source.audioEncodingConfig,
+								recordingOutputMode: source.recordingOutputMode,
 							)
 						}
 					} else {
@@ -156,6 +157,7 @@ final class RecordingManager: RecordingManagerProtocol {
 							activeItem: activeItem,
 							videoEncodingConfig: source.videoEncodingConfig,
 							audioEncodingConfig: source.audioEncodingConfig,
+							recordingOutputMode: source.recordingOutputMode,
 						)
 						recorders[source.id] = recorder
 

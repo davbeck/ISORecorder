@@ -17,6 +17,10 @@ public actor StreamSession {
 			guard activeItem != oldValue else { return }
 			videoWriterSession = nil
 			audioWriterSession = nil
+			combinedWriterSession = nil
+			pendingCombinedAudioFrames.removeAll()
+			pendingCombinedVideoFrames.removeAll()
+			info = .init()
 		}
 	}
 
@@ -24,6 +28,10 @@ public actor StreamSession {
 		didSet {
 			guard videoEncodingConfig != oldValue else { return }
 			videoWriterSession = nil
+			combinedWriterSession = nil
+			pendingCombinedAudioFrames.removeAll()
+			pendingCombinedVideoFrames.removeAll()
+			info = .init()
 		}
 	}
 
@@ -31,6 +39,22 @@ public actor StreamSession {
 		didSet {
 			guard audioEncodingConfig != oldValue else { return }
 			audioWriterSession = nil
+			combinedWriterSession = nil
+			pendingCombinedAudioFrames.removeAll()
+			pendingCombinedVideoFrames.removeAll()
+			info = .init()
+		}
+	}
+
+	var recordingOutputMode: RecordingOutputMode {
+		didSet {
+			guard recordingOutputMode != oldValue else { return }
+			audioWriterSession = nil
+			videoWriterSession = nil
+			combinedWriterSession = nil
+			pendingCombinedAudioFrames.removeAll()
+			pendingCombinedVideoFrames.removeAll()
+			info = .init()
 		}
 	}
 
@@ -49,12 +73,21 @@ public actor StreamSession {
 		info.audioInfo?.lastTime ?? .zero
 	}
 
+	private var lastCombinedTime: CMTime {
+		max(lastVideoTime, lastAudioTime)
+	}
+
+	private var shouldUseCombinedWriter: Bool {
+		recordingOutputMode == .combinedAudioVideo && frameSource.hasAudio && frameSource.hasVideo
+	}
+
 	init(
 		connectionID: ConnectionID,
 		frameSource: any FrameSource,
 		activeItem: String,
 		videoEncodingConfig: VideoEncodingConfig,
 		audioEncodingConfig: AudioEncodingConfig,
+		recordingOutputMode: RecordingOutputMode = .default,
 	) {
 		self.connectionID = connectionID
 		self.frameSource = frameSource
@@ -62,6 +95,7 @@ public actor StreamSession {
 
 		self.videoEncodingConfig = videoEncodingConfig
 		self.audioEncodingConfig = audioEncodingConfig
+		self.recordingOutputMode = recordingOutputMode
 	}
 
 	private var runTask: Task<Void, Never>? {
@@ -136,17 +170,24 @@ public actor StreamSession {
 		activeItem: String,
 		videoEncodingConfig: VideoEncodingConfig,
 		audioEncodingConfig: AudioEncodingConfig,
+		recordingOutputMode: RecordingOutputMode,
 	) {
 		self.activeItem = activeItem
 
 		self.videoEncodingConfig = videoEncodingConfig
 		self.audioEncodingConfig = audioEncodingConfig
+		self.recordingOutputMode = recordingOutputMode
 	}
 
 	func chop() {
 		audioWriterSession = nil
 
 		videoWriterSession = nil
+
+		combinedWriterSession = nil
+		pendingCombinedAudioFrames.removeAll()
+		pendingCombinedVideoFrames.removeAll()
+		info = .init()
 	}
 
 	private var audioWriterSession: AudioWriterSession? {
@@ -161,10 +202,22 @@ public actor StreamSession {
 		}
 	}
 
+	private var combinedWriterSession: CombinedWriterSession? {
+		didSet {
+			oldValue?.stop(at: lastCombinedTime)
+		}
+	}
+
+	private var pendingCombinedAudioFrames: [PendingAudioFrame] = []
+	private var pendingCombinedVideoFrames: [PendingVideoFrame] = []
+
 	func run() async {
 		defer {
 			audioWriterSession = nil
 			videoWriterSession = nil
+			combinedWriterSession = nil
+			pendingCombinedAudioFrames.removeAll()
+			pendingCombinedVideoFrames.removeAll()
 
 			isRunning = false
 		}
@@ -187,6 +240,19 @@ public actor StreamSession {
 						let presentationEndTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
 						let sampleRate = frame.sampleRate
 						let numberOfChannels = frame.numberOfChannels
+
+						if shouldUseCombinedWriter {
+							try appendCombinedAudio(
+								PendingAudioFrame(
+									sampleBuffer: sampleBuffer,
+									presentationTime: presentationTime,
+									presentationEndTime: presentationEndTime,
+									sampleRate: sampleRate,
+									numberOfChannels: numberOfChannels,
+								),
+							)
+							continue
+						}
 
 						let writerSession: AudioWriterSession
 						if let existing = audioWriterSession, existing.isValid(for: presentationTime), existing.sampleRate == sampleRate, existing.numberOfChannels == numberOfChannels {
@@ -221,6 +287,23 @@ public actor StreamSession {
 							continue
 						}
 
+						guard let sampleBuffer = frame.sampleBuffer else {
+							fatalError("could not create ndi sample buffer")
+							continue
+						}
+
+						if shouldUseCombinedWriter {
+							try appendCombinedVideo(
+								PendingVideoFrame(
+									sampleBuffer: sampleBuffer,
+									presentationTime: presentationTime,
+									presentationEndTime: presentationEndTime,
+									size: frame.resolution,
+								),
+							)
+							continue
+						}
+
 						let writerSession: VideoWriterSession
 						if let existing = videoWriterSession, existing.isValid(for: presentationTime), existing.size == frame.resolution {
 							writerSession = existing
@@ -236,11 +319,6 @@ public actor StreamSession {
 							self.info.startVideo(at: presentationTime)
 						}
 
-						guard let sampleBuffer = frame.sampleBuffer else {
-							fatalError("could not create ndi sample buffer")
-							continue
-						}
-
 						try writerSession.appendVideo(sampleBuffer)
 
 						self.info.updateVideo(at: presentationEndTime)
@@ -254,6 +332,108 @@ public actor StreamSession {
 			publishInfo()
 		}
 	}
+
+	private func appendCombinedAudio(_ frame: PendingAudioFrame) throws {
+		if frame.presentationTime < lastAudioTime {
+			log.debug("audio frame too soon, skipping")
+			return
+		}
+
+		if let existing = combinedWriterSession,
+		   existing.isValid(for: frame.presentationTime),
+		   existing.canAppendAudio(sampleRate: frame.sampleRate, numberOfChannels: frame.numberOfChannels)
+		{
+			try existing.appendAudio(frame.sampleBuffer)
+			info.updateAudio(at: frame.presentationEndTime)
+			return
+		}
+
+		if combinedWriterSession != nil {
+			combinedWriterSession = nil
+		}
+
+		pendingCombinedAudioFrames.append(frame)
+		try startCombinedWriterIfPossible()
+	}
+
+	private func appendCombinedVideo(_ frame: PendingVideoFrame) throws {
+		if frame.presentationTime < lastVideoTime {
+			log.debug("video frame too soon, skipping")
+			return
+		}
+
+		if let existing = combinedWriterSession,
+		   existing.isValid(for: frame.presentationTime),
+		   existing.size == frame.size
+		{
+			try existing.appendVideo(frame.sampleBuffer)
+			info.updateVideo(at: frame.presentationEndTime)
+			return
+		}
+
+		if combinedWriterSession != nil {
+			combinedWriterSession = nil
+		}
+
+		pendingCombinedVideoFrames.append(frame)
+		try startCombinedWriterIfPossible()
+	}
+
+	private func startCombinedWriterIfPossible() throws {
+		guard combinedWriterSession == nil,
+		      let firstAudioFrame = pendingCombinedAudioFrames.first,
+		      let firstVideoFrame = pendingCombinedVideoFrames.first
+		else { return }
+
+		let startTime = min(firstAudioFrame.presentationTime, firstVideoFrame.presentationTime)
+		let writerSession = try CombinedWriterSession(
+			startTime: startTime,
+			name: activeItem,
+			size: firstVideoFrame.size,
+			videoEncodingConfig: videoEncodingConfig,
+			sampleRate: firstAudioFrame.sampleRate,
+			numberOfChannels: firstAudioFrame.numberOfChannels,
+			audioEncodingConfig: audioEncodingConfig,
+		)
+		combinedWriterSession = writerSession
+
+		info.startVideo(at: firstVideoFrame.presentationTime)
+		info.startAudio(at: firstAudioFrame.presentationTime)
+
+		for audioFrame in pendingCombinedAudioFrames {
+			guard writerSession.canAppendAudio(sampleRate: audioFrame.sampleRate, numberOfChannels: audioFrame.numberOfChannels) else {
+				continue
+			}
+			try writerSession.appendAudio(audioFrame.sampleBuffer)
+			info.updateAudio(at: audioFrame.presentationEndTime)
+		}
+
+		for videoFrame in pendingCombinedVideoFrames {
+			guard writerSession.size == videoFrame.size else {
+				continue
+			}
+			try writerSession.appendVideo(videoFrame.sampleBuffer)
+			info.updateVideo(at: videoFrame.presentationEndTime)
+		}
+
+		pendingCombinedAudioFrames.removeAll()
+		pendingCombinedVideoFrames.removeAll()
+	}
+}
+
+private struct PendingAudioFrame {
+	var sampleBuffer: CMSampleBuffer
+	var presentationTime: CMTime
+	var presentationEndTime: CMTime
+	var sampleRate: Int
+	var numberOfChannels: Int
+}
+
+private struct PendingVideoFrame {
+	var sampleBuffer: CMSampleBuffer
+	var presentationTime: CMTime
+	var presentationEndTime: CMTime
+	var size: CGSize
 }
 
 class WriterSession {
@@ -349,41 +529,14 @@ final class AudioWriterSession: WriterSession {
 		self.sampleRate = sampleRate
 		self.numberOfChannels = numberOfChannels
 
-		var outputSettings: [String: Any] = [:]
-
-		let outputNumberOfChannels: Int
-
-		switch encodingConfig.format {
-		case let .aac(bitrate: bitrate):
-			outputSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
-			outputSettings[AVEncoderBitRateKey] = bitrate
-
-			// if this is greater than 2 we must add AVChannelLayoutKey
-			outputNumberOfChannels = min(numberOfChannels, 2) // limit to stereo
-		case .pcm:
-			outputSettings[AVFormatIDKey] = kAudioFormatLinearPCM
-			outputSettings[AVLinearPCMBitDepthKey] = 24
-			outputSettings[AVLinearPCMIsBigEndianKey] = false
-			outputSettings[AVLinearPCMIsFloatKey] = false
-			outputSettings[AVLinearPCMIsNonInterleaved] = false
-
-			outputNumberOfChannels = numberOfChannels
-
-			// Channel layout is required for more than 2 channels
-			if outputNumberOfChannels > 2 {
-				var channelLayout = AudioChannelLayout()
-				channelLayout.mChannelLayoutTag = kAudioChannelLayoutTag_DiscreteInOrder | UInt32(outputNumberOfChannels)
-				channelLayout.mChannelBitmap = []
-				channelLayout.mNumberChannelDescriptions = 0
-				let layoutData = Data(bytes: &channelLayout, count: MemoryLayout<AudioChannelLayout>.size)
-				outputSettings[AVChannelLayoutKey] = layoutData
-			}
-		}
-
-		outputSettings[AVSampleRateKey] = sampleRate
-		outputSettings[AVNumberOfChannelsKey] = outputNumberOfChannels
-
-		audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: outputSettings)
+		audioInput = AVAssetWriterInput(
+			mediaType: .audio,
+			outputSettings: audioOutputSettings(
+				sampleRate: sampleRate,
+				numberOfChannels: numberOfChannels,
+				encodingConfig: encodingConfig,
+			),
+		)
 
 		let fileType: AVFileType
 		switch encodingConfig.format {
@@ -422,12 +575,101 @@ final class AudioWriterSession: WriterSession {
 	}
 }
 
+private func audioOutputSettings(
+	sampleRate: Int,
+	numberOfChannels: Int,
+	encodingConfig: AudioEncodingConfig,
+) -> [String: Any] {
+	var outputSettings: [String: Any] = [:]
+
+	let outputNumberOfChannels: Int
+
+	switch encodingConfig.format {
+	case let .aac(bitrate: bitrate):
+		outputSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
+		outputSettings[AVEncoderBitRateKey] = bitrate
+
+		// if this is greater than 2 we must add AVChannelLayoutKey
+		outputNumberOfChannels = min(numberOfChannels, 2) // limit to stereo
+	case .pcm:
+		outputSettings[AVFormatIDKey] = kAudioFormatLinearPCM
+		outputSettings[AVLinearPCMBitDepthKey] = 24
+		outputSettings[AVLinearPCMIsBigEndianKey] = false
+		outputSettings[AVLinearPCMIsFloatKey] = false
+		outputSettings[AVLinearPCMIsNonInterleaved] = false
+
+		outputNumberOfChannels = numberOfChannels
+
+		// Channel layout is required for more than 2 channels
+		if outputNumberOfChannels > 2 {
+			var channelLayout = AudioChannelLayout()
+			channelLayout.mChannelLayoutTag = kAudioChannelLayoutTag_DiscreteInOrder | UInt32(outputNumberOfChannels)
+			channelLayout.mChannelBitmap = []
+			channelLayout.mNumberChannelDescriptions = 0
+			let layoutData = Data(bytes: &channelLayout, count: MemoryLayout<AudioChannelLayout>.size)
+			outputSettings[AVChannelLayoutKey] = layoutData
+		}
+	}
+
+	outputSettings[AVSampleRateKey] = sampleRate
+	outputSettings[AVNumberOfChannelsKey] = outputNumberOfChannels
+
+	return outputSettings
+}
+
 private func defaultBitrate(for size: CGSize) -> Int {
 	if size.width * size.height > 1920 * 1080 {
 		return 30 * 1000 * 1000
 	} else {
 		return 15 * 1000 * 1000
 	}
+}
+
+private func videoOutputSettings(
+	size: CGSize,
+	encodingConfig: VideoEncodingConfig,
+) -> [String: Any] {
+	let codec = encodingConfig.codec
+
+	var videoCompressionProperties: [CFString: Any] = [:]
+
+	if !codec.isProRes {
+		switch encodingConfig.quality {
+		case .constantLow:
+			videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.25
+		case .constantMedium:
+			videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.50
+		case .constantHigh:
+			videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.75
+		case .lossless:
+			videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 1.00
+		case let .average(bitrate: bitrate):
+			videoCompressionProperties[kVTCompressionPropertyKey_AverageBitRate] = bitrate
+		}
+
+		if let maxKeyFrameInterval = encodingConfig.maxKeyFrameInterval {
+			videoCompressionProperties[kVTCompressionPropertyKey_MaxKeyFrameInterval] = maxKeyFrameInterval
+		}
+	}
+
+	switch codec {
+	case .h264:
+		videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_H264_High_5_2
+	case .hevc:
+		videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_HEVC_Main_AutoLevel
+	case .hevcWithAlpha:
+		videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_HEVC_Main_AutoLevel
+		videoCompressionProperties[kVTCompressionPropertyKey_TargetQualityForAlpha] = 0.75
+	case .proRes4444, .proRes422, .proRes422HQ, .proRes422LT, .proRes422Proxy, .appleProRes4444XQ:
+		break
+	}
+
+	return [
+		AVVideoCodecKey: codec.avCodecType,
+		AVVideoCompressionPropertiesKey: videoCompressionProperties,
+		AVVideoWidthKey: size.width,
+		AVVideoHeightKey: size.height,
+	]
 }
 
 final class VideoWriterSession: WriterSession {
@@ -441,55 +683,11 @@ final class VideoWriterSession: WriterSession {
 		size: CGSize,
 		encodingConfig: VideoEncodingConfig,
 	) throws {
-		@Feature(.useShortKeyframeInterval) var useShortKeyframeInterval: Bool
-
 		self.size = size
-
-		let codec = encodingConfig.codec
-
-		var videoCompressionProperties: [CFString: Any] = [:]
-
-		if !codec.isProRes {
-			switch encodingConfig.quality {
-			case .constantLow:
-				videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.25
-			case .constantMedium:
-				videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.50
-			case .constantHigh:
-				videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.75
-			case .lossless:
-				videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 1.00
-			case let .average(bitrate: bitrate):
-				videoCompressionProperties[kVTCompressionPropertyKey_AverageBitRate] = bitrate
-			}
-
-			if let maxKeyFrameInterval = encodingConfig.maxKeyFrameInterval {
-				videoCompressionProperties[kVTCompressionPropertyKey_MaxKeyFrameInterval] = maxKeyFrameInterval
-			}
-		}
-
-		switch codec {
-		case .h264:
-			videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_H264_High_5_2
-		case .hevc:
-			videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_HEVC_Main_AutoLevel
-		case .hevcWithAlpha:
-			videoCompressionProperties[kVTCompressionPropertyKey_ProfileLevel] = kVTProfileLevel_HEVC_Main_AutoLevel
-			videoCompressionProperties[kVTCompressionPropertyKey_TargetQualityForAlpha] = 0.75
-		case .proRes4444, .proRes422, .proRes422HQ, .proRes422LT, .proRes422Proxy, .appleProRes4444XQ:
-			break
-		}
-
-		let outputSettings: [String: Any] = [
-			AVVideoCodecKey: codec.avCodecType,
-			AVVideoCompressionPropertiesKey: videoCompressionProperties,
-			AVVideoWidthKey: size.width,
-			AVVideoHeightKey: size.height,
-		]
 
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
-			outputSettings: outputSettings,
+			outputSettings: videoOutputSettings(size: size, encodingConfig: encodingConfig),
 		)
 
 		try super.init(startTime: startTime, name: name, type: .mov)
@@ -516,6 +714,90 @@ final class VideoWriterSession: WriterSession {
 	}
 
 	override func stop(at endTime: CMTime) {
+		videoInput.markAsFinished()
+
+		super.stop(at: endTime)
+	}
+}
+
+final class CombinedWriterSession: WriterSession {
+	let audioInput: AVAssetWriterInput
+	let videoInput: AVAssetWriterInput
+
+	let sampleRate: Int
+	let numberOfChannels: Int
+	let size: CGSize
+
+	init(
+		startTime: CMTime,
+		name: String,
+		size: CGSize,
+		videoEncodingConfig: VideoEncodingConfig,
+		sampleRate: Int,
+		numberOfChannels: Int,
+		audioEncodingConfig: AudioEncodingConfig,
+	) throws {
+		self.sampleRate = sampleRate
+		self.numberOfChannels = numberOfChannels
+		self.size = size
+
+		audioInput = AVAssetWriterInput(
+			mediaType: .audio,
+			outputSettings: audioOutputSettings(
+				sampleRate: sampleRate,
+				numberOfChannels: numberOfChannels,
+				encodingConfig: audioEncodingConfig,
+			),
+		)
+		videoInput = AVAssetWriterInput(
+			mediaType: .video,
+			outputSettings: videoOutputSettings(size: size, encodingConfig: videoEncodingConfig),
+		)
+
+		try super.init(startTime: startTime, name: name, type: .mov)
+
+		audioInput.expectsMediaDataInRealTime = true
+		videoInput.expectsMediaDataInRealTime = true
+		assetWriter.add(audioInput)
+		assetWriter.add(videoInput)
+
+		assetWriter.startWriting()
+		assetWriter.startSession(atSourceTime: startTime)
+	}
+
+	func canAppendAudio(sampleRate: Int, numberOfChannels: Int) -> Bool {
+		self.sampleRate == sampleRate && self.numberOfChannels == numberOfChannels
+	}
+
+	func appendAudio(_ sampleBuffer: CMSampleBuffer) throws {
+		try assetWriter.checkWritable()
+
+		guard audioInput.isReadyForMoreMediaData else {
+			log.warning("combined audioInput not ready")
+			return
+		}
+
+		if !audioInput.append(sampleBuffer) {
+			try assetWriter.checkWritable()
+		}
+	}
+
+	func appendVideo(_ sampleBuffer: CMSampleBuffer) throws {
+		try assetWriter.checkWritable()
+
+		guard videoInput.isReadyForMoreMediaData else {
+			log.warning("combined videoInput not ready")
+			return
+		}
+
+		if !videoInput.append(sampleBuffer) {
+			try assetWriter.checkWritable()
+			fatalError("append failed but no error?")
+		}
+	}
+
+	override func stop(at endTime: CMTime) {
+		audioInput.markAsFinished()
 		videoInput.markAsFinished()
 
 		super.stop(at: endTime)

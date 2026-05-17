@@ -65,6 +65,17 @@ final class SourceDetailCoordinator {
 		}
 	}
 
+	var combinesAudioAndVideo: Bool {
+		get {
+			configuration.sources[id: id]?.recordingOutputMode == .combinedAudioVideo
+		}
+		set {
+			$configuration.withLock {
+				$0.sources[id: id]?.recordingOutputMode = newValue ? .combinedAudioVideo : .separateFiles
+			}
+		}
+	}
+
 	var avDeviceFormatConfig: AVDeviceFormatConfig {
 		get {
 			configuration.sources[id: id]?.avDeviceFormatConfig ?? .init()
@@ -91,6 +102,14 @@ final class SourceDetailCoordinator {
 	var isVideoDevice: Bool {
 		guard let source = configuration.sources[id: id] else { return false }
 		if case .videoDevice = source.connectionType {
+			return true
+		}
+		return false
+	}
+
+	var canCombineAudioAndVideo: Bool {
+		guard let source = configuration.sources[id: id] else { return false }
+		if case .ndi = source.connectionType {
 			return true
 		}
 		return false
@@ -142,6 +161,12 @@ struct _SourceDetailView: View {
 
 				Section("Audio") {
 					AudioCodecPicker(format: $coordinator.audioFormat)
+				}
+
+				if coordinator.canCombineAudioAndVideo {
+					Section("Files") {
+						Toggle("Combine audio and video", isOn: $coordinator.combinesAudioAndVideo)
+					}
 				}
 
 //				Section {
