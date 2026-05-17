@@ -21,7 +21,7 @@ let package = Package(
 		.package(url: "https://github.com/swiftlang/swift-subprocess.git", from: "0.3.0"),
 		.package(url: "https://github.com/getsentry/sentry-cocoa.git", from: "8.50.0"),
 
-		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "de4d3c382c1d1a10e39656913cd00b4a52047f57"),
+		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "e53b3255d1d04ae9cbcff99511c124ba65d3f240"),
 //		.package(path: "../../../swift-propresenter"),
 
 		.package(url: "https://github.com/davbeck/swift-ndi.git", revision: "2fcbd2cccff7d1bfe7bd9dbf9a5dcf2f6cb7b55b"),
