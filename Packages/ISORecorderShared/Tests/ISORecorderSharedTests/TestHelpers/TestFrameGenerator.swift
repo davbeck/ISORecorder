@@ -80,7 +80,7 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 		guard let formatDescription else { return nil }
 
 		var timing = CMSampleTimingInfo(
-			duration: CMTime(value: 1, timescale: 30),
+			duration: duration,
 			presentationTimeStamp: presentationTime,
 			decodeTimeStamp: .invalid,
 		)

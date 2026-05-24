@@ -6,7 +6,7 @@ public struct SourceManager: Sendable {
 
 	var recorder: StreamSession?
 
-	subscript<T>(dynamicMember keyPath: KeyPath<Source, T>) -> T {
+	public subscript<T>(dynamicMember keyPath: KeyPath<Source, T>) -> T {
 		config[keyPath: keyPath]
 	}
 }

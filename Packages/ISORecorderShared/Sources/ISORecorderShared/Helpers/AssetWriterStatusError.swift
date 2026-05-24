@@ -23,4 +23,5 @@ extension AVAssetWriter {
 enum AssetWriterError: Swift.Error {
 	case notStarted
 	case invalidWriterStatus(AVAssetWriter.Status)
+	case appendFailed
 }

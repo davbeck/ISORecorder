@@ -20,7 +20,7 @@ public actor StreamSession {
 			combinedWriterSession = nil
 			pendingCombinedAudioFrames.removeAll()
 			pendingCombinedVideoFrames.removeAll()
-			info = .init()
+			resetInfo()
 		}
 	}
 
@@ -31,7 +31,7 @@ public actor StreamSession {
 			combinedWriterSession = nil
 			pendingCombinedAudioFrames.removeAll()
 			pendingCombinedVideoFrames.removeAll()
-			info = .init()
+			resetInfo()
 		}
 	}
 
@@ -42,7 +42,7 @@ public actor StreamSession {
 			combinedWriterSession = nil
 			pendingCombinedAudioFrames.removeAll()
 			pendingCombinedVideoFrames.removeAll()
-			info = .init()
+			resetInfo()
 		}
 	}
 
@@ -54,7 +54,7 @@ public actor StreamSession {
 			combinedWriterSession = nil
 			pendingCombinedAudioFrames.removeAll()
 			pendingCombinedVideoFrames.removeAll()
-			info = .init()
+			resetInfo()
 		}
 	}
 
@@ -62,6 +62,8 @@ public actor StreamSession {
 	private var isRunning = false
 
 	var info = StreamSessionInfo()
+	private var lastAppendedVideoPresentationTime: CMTime?
+	private var lastAppendedAudioPresentationTime: CMTime?
 
 	private var infoContinuations: [UUID: AsyncStream<StreamSessionInfo>.Continuation] = [:]
 
@@ -110,6 +112,13 @@ public actor StreamSession {
 		for continuation in infoContinuations.values {
 			continuation.yield(info)
 		}
+	}
+
+	private func resetInfo() {
+		info = .init()
+		lastAppendedVideoPresentationTime = nil
+		lastAppendedAudioPresentationTime = nil
+		publishInfo()
 	}
 
 	private func registerInfo(id: UUID, continuation: AsyncStream<StreamSessionInfo>.Continuation) {
@@ -187,7 +196,7 @@ public actor StreamSession {
 		combinedWriterSession = nil
 		pendingCombinedAudioFrames.removeAll()
 		pendingCombinedVideoFrames.removeAll()
-		info = .init()
+		resetInfo()
 	}
 
 	private var audioWriterSession: AudioWriterSession? {
@@ -240,17 +249,20 @@ public actor StreamSession {
 						let presentationEndTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
 						let sampleRate = frame.sampleRate
 						let numberOfChannels = frame.numberOfChannels
+						let pendingFrame = PendingAudioFrame(
+							sampleBuffer: sampleBuffer,
+							presentationTime: presentationTime,
+							presentationEndTime: presentationEndTime,
+							sampleRate: sampleRate,
+							numberOfChannels: numberOfChannels,
+						)
+
+						if shouldSkipAudioFrame(pendingFrame) {
+							continue
+						}
 
 						if shouldUseCombinedWriter {
-							try appendCombinedAudio(
-								PendingAudioFrame(
-									sampleBuffer: sampleBuffer,
-									presentationTime: presentationTime,
-									presentationEndTime: presentationEndTime,
-									sampleRate: sampleRate,
-									numberOfChannels: numberOfChannels,
-								),
-							)
+							try await appendCombinedAudio(pendingFrame)
 							continue
 						}
 
@@ -270,9 +282,13 @@ public actor StreamSession {
 							self.info.startAudio(at: presentationTime)
 						}
 
-						try writerSession.appendAudio(sampleBuffer)
+						try await writerSession.appendAudio(sampleBuffer)
+						lastAppendedAudioPresentationTime = presentationTime
 
 						self.info.updateAudio(at: presentationEndTime)
+						publishInfo()
+					} catch is CancellationError {
+						return
 					} catch {
 						log.error(error)
 						audioWriterSession = nil
@@ -282,7 +298,7 @@ public actor StreamSession {
 						let presentationTime = frame.presentationTime
 						let presentationEndTime = presentationTime + frame.duration
 
-						if presentationTime < lastVideoTime {
+						if let lastAppendedVideoPresentationTime, presentationTime <= lastAppendedVideoPresentationTime {
 							log.debug("video frame too soon, skipping")
 							continue
 						}
@@ -293,7 +309,7 @@ public actor StreamSession {
 						}
 
 						if shouldUseCombinedWriter {
-							try appendCombinedVideo(
+							try await appendCombinedVideo(
 								PendingVideoFrame(
 									sampleBuffer: sampleBuffer,
 									presentationTime: presentationTime,
@@ -319,9 +335,13 @@ public actor StreamSession {
 							self.info.startVideo(at: presentationTime)
 						}
 
-						try writerSession.appendVideo(sampleBuffer)
+						try await writerSession.appendVideo(sampleBuffer)
+						lastAppendedVideoPresentationTime = presentationTime
 
 						self.info.updateVideo(at: presentationEndTime)
+						publishInfo()
+					} catch is CancellationError {
+						return
 					} catch {
 						log.error(error)
 						videoWriterSession = nil
@@ -333,9 +353,8 @@ public actor StreamSession {
 		}
 	}
 
-	private func appendCombinedAudio(_ frame: PendingAudioFrame) throws {
-		if frame.presentationTime < lastAudioTime {
-			log.debug("audio frame too soon, skipping")
+	private func appendCombinedAudio(_ frame: PendingAudioFrame) async throws {
+		if shouldSkipAudioFrame(frame) {
 			return
 		}
 
@@ -343,8 +362,10 @@ public actor StreamSession {
 		   existing.isValid(for: frame.presentationTime),
 		   existing.canAppendAudio(sampleRate: frame.sampleRate, numberOfChannels: frame.numberOfChannels)
 		{
-			try existing.appendAudio(frame.sampleBuffer)
+			try await existing.appendAudio(frame.sampleBuffer)
+			lastAppendedAudioPresentationTime = frame.presentationTime
 			info.updateAudio(at: frame.presentationEndTime)
+			publishInfo()
 			return
 		}
 
@@ -353,11 +374,11 @@ public actor StreamSession {
 		}
 
 		pendingCombinedAudioFrames.append(frame)
-		try startCombinedWriterIfPossible()
+		try await startCombinedWriterIfPossible()
 	}
 
-	private func appendCombinedVideo(_ frame: PendingVideoFrame) throws {
-		if frame.presentationTime < lastVideoTime {
+	private func appendCombinedVideo(_ frame: PendingVideoFrame) async throws {
+		if let lastAppendedVideoPresentationTime, frame.presentationTime <= lastAppendedVideoPresentationTime {
 			log.debug("video frame too soon, skipping")
 			return
 		}
@@ -366,8 +387,10 @@ public actor StreamSession {
 		   existing.isValid(for: frame.presentationTime),
 		   existing.size == frame.size
 		{
-			try existing.appendVideo(frame.sampleBuffer)
+			try await existing.appendVideo(frame.sampleBuffer)
+			lastAppendedVideoPresentationTime = frame.presentationTime
 			info.updateVideo(at: frame.presentationEndTime)
+			publishInfo()
 			return
 		}
 
@@ -376,10 +399,10 @@ public actor StreamSession {
 		}
 
 		pendingCombinedVideoFrames.append(frame)
-		try startCombinedWriterIfPossible()
+		try await startCombinedWriterIfPossible()
 	}
 
-	private func startCombinedWriterIfPossible() throws {
+	private func startCombinedWriterIfPossible() async throws {
 		guard combinedWriterSession == nil,
 		      let firstAudioFrame = pendingCombinedAudioFrames.first,
 		      let firstVideoFrame = pendingCombinedVideoFrames.first
@@ -401,23 +424,40 @@ public actor StreamSession {
 		info.startAudio(at: firstAudioFrame.presentationTime)
 
 		for audioFrame in pendingCombinedAudioFrames {
+			if shouldSkipAudioFrame(audioFrame) {
+				continue
+			}
+
 			guard writerSession.canAppendAudio(sampleRate: audioFrame.sampleRate, numberOfChannels: audioFrame.numberOfChannels) else {
 				continue
 			}
-			try writerSession.appendAudio(audioFrame.sampleBuffer)
+			try await writerSession.appendAudio(audioFrame.sampleBuffer)
+			lastAppendedAudioPresentationTime = audioFrame.presentationTime
 			info.updateAudio(at: audioFrame.presentationEndTime)
+			publishInfo()
 		}
 
 		for videoFrame in pendingCombinedVideoFrames {
 			guard writerSession.size == videoFrame.size else {
 				continue
 			}
-			try writerSession.appendVideo(videoFrame.sampleBuffer)
+			try await writerSession.appendVideo(videoFrame.sampleBuffer)
+			lastAppendedVideoPresentationTime = videoFrame.presentationTime
 			info.updateVideo(at: videoFrame.presentationEndTime)
+			publishInfo()
 		}
 
 		pendingCombinedAudioFrames.removeAll()
 		pendingCombinedVideoFrames.removeAll()
+	}
+
+	private func shouldSkipAudioFrame(_ frame: PendingAudioFrame) -> Bool {
+		guard let lastAppendedAudioPresentationTime,
+		      frame.presentationTime <= lastAppendedAudioPresentationTime
+		else { return false }
+
+		log.debug("audio frame non-increasing, skipping (pts: \(frame.presentationTime.seconds), previous pts: \(lastAppendedAudioPresentationTime.seconds), previous end: \(lastAudioTime.seconds))")
+		return true
 	}
 }
 
@@ -511,6 +551,17 @@ class WriterSession {
 
 		return true
 	}
+
+	func waitUntilReady(_ input: AVAssetWriterInput) async throws {
+		while !input.isReadyForMoreMediaData {
+			if Task.isCancelled {
+				throw CancellationError()
+			}
+
+			try assetWriter.checkWritable()
+			await Task.yield()
+		}
+	}
 }
 
 final class AudioWriterSession: WriterSession {
@@ -555,16 +606,14 @@ final class AudioWriterSession: WriterSession {
 		assetWriter.startSession(atSourceTime: startTime)
 	}
 
-	func appendAudio(_ sampleBuffer: CMSampleBuffer) throws {
+	func appendAudio(_ sampleBuffer: CMSampleBuffer) async throws {
 		try assetWriter.checkWritable()
 
-		guard audioInput.isReadyForMoreMediaData else {
-			log.warning("audioInput not ready")
-			return
-		}
+		try await waitUntilReady(audioInput)
 
 		if !audioInput.append(sampleBuffer) {
 			try assetWriter.checkWritable()
+			throw AssetWriterError.appendFailed
 		}
 	}
 
@@ -699,17 +748,14 @@ final class VideoWriterSession: WriterSession {
 		assetWriter.startSession(atSourceTime: startTime)
 	}
 
-	func appendVideo(_ sampleBuffer: CMSampleBuffer) throws {
+	func appendVideo(_ sampleBuffer: CMSampleBuffer) async throws {
 		try assetWriter.checkWritable()
 
-		guard videoInput.isReadyForMoreMediaData else {
-			log.warning("videoInput not ready")
-			return
-		}
+		try await waitUntilReady(videoInput)
 
 		if !videoInput.append(sampleBuffer) {
 			try assetWriter.checkWritable()
-			fatalError("append failed but no error?")
+			throw AssetWriterError.appendFailed
 		}
 	}
 
@@ -769,30 +815,25 @@ final class CombinedWriterSession: WriterSession {
 		self.sampleRate == sampleRate && self.numberOfChannels == numberOfChannels
 	}
 
-	func appendAudio(_ sampleBuffer: CMSampleBuffer) throws {
+	func appendAudio(_ sampleBuffer: CMSampleBuffer) async throws {
 		try assetWriter.checkWritable()
 
-		guard audioInput.isReadyForMoreMediaData else {
-			log.warning("combined audioInput not ready")
-			return
-		}
+		try await waitUntilReady(audioInput)
 
 		if !audioInput.append(sampleBuffer) {
 			try assetWriter.checkWritable()
+			throw AssetWriterError.appendFailed
 		}
 	}
 
-	func appendVideo(_ sampleBuffer: CMSampleBuffer) throws {
+	func appendVideo(_ sampleBuffer: CMSampleBuffer) async throws {
 		try assetWriter.checkWritable()
 
-		guard videoInput.isReadyForMoreMediaData else {
-			log.warning("combined videoInput not ready")
-			return
-		}
+		try await waitUntilReady(videoInput)
 
 		if !videoInput.append(sampleBuffer) {
 			try assetWriter.checkWritable()
-			fatalError("append failed but no error?")
+			throw AssetWriterError.appendFailed
 		}
 	}
 
