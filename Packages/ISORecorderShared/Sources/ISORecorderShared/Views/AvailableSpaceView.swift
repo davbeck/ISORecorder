@@ -103,7 +103,7 @@ struct DiskSpace: Equatable {
 				resourceValues?.volumeAvailableCapacityForImportantUsage,
 				resourceValues?.volumeAvailableCapacityForOpportunisticUsage,
 				resourceValues?.volumeAvailableCapacity.map(Int64.init),
-			])
+			]),
 		)
 
 		if diskSpace.totalCapacity ?? 0 <= 0 || diskSpace.availableCapacity ?? 0 <= 0 {

@@ -8,7 +8,7 @@ import Testing
 @Suite("FrameSourceAudioMeter", .serialized)
 struct FrameSourceAudioMeterTests {
 	let now = LockIsolated(Date(timeIntervalSinceReferenceDate: 0))
-	
+
 	/// Helper that starts the meter and waits for it to begin listening
 	private func startMeter(_ meter: FrameSourceAudioMeter) async throws -> Task<Void, Never> {
 		let task = Task {
@@ -432,7 +432,7 @@ struct FrameSourceAudioMeterTests {
 
 			// Wait longer than the peak hold timeframe without sending new frames
 			// (simulating source disconnect)
-			now.withValue({ $0 += 3 })
+			now.withValue { $0 += 3 }
 
 			// Levels should now be nil (stale) since no frames received
 			#expect(meter.channelLevelsDB.count == 2)
