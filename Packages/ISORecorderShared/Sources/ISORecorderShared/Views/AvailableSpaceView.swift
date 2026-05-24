@@ -10,24 +10,33 @@ public struct AvailableSpaceView: View {
 
 	@State private var systemSize: Int64?
 	@State private var availableSpace: Int64?
+	@State private var diskError: Error?
 
 	public init(recordingDirectory: URL) {
 		self.recordingDirectory = recordingDirectory
 	}
 
-	var hasLimitedSpace: Bool {
+	var hasWarning: Bool {
+		guard diskError == nil else { return true }
 		guard let availableSpace else { return true }
 
-		return availableSpace < 100 * 1000 * 1000 * 1000
+		// under 50GB
+		return availableSpace < 50 * 1000 * 1000 * 1000
 	}
 
 	public var body: some View {
 		HStack {
-			if hasLimitedSpace {
+			if hasWarning {
 				Image(systemSymbol: .exclamationmarkCircleFill)
 			}
 
-			if let availableSpace {
+			if let diskError {
+				if case DiskSpace.Error.destinationUnavailable = diskError {
+					Text("Recording destination unavailable")
+				} else {
+					Text(diskError.localizedDescription)
+				}
+			} else if let availableSpace {
 				if let systemSize {
 					Text("\(availableSpace.formatted(.byteCount(style: .file))) of \(systemSize.formatted(.byteCount(style: .file))) available")
 				} else {
@@ -35,14 +44,13 @@ public struct AvailableSpaceView: View {
 				}
 			} else {
 				Text("Failed to get available disk space")
-					.background(.red, in: .capsule)
 			}
 		}
-		.padding(.vertical, hasLimitedSpace ? 2 : 0)
-		.padding(.leading, hasLimitedSpace ? 2 : 0)
-		.padding(.trailing, hasLimitedSpace ? 8 : 0)
-		.foregroundStyle(hasLimitedSpace ? Color.white : Color.secondary)
-		.background(hasLimitedSpace ? Color.red : Color.clear, in: .capsule)
+		.padding(.vertical, hasWarning ? 2 : 0)
+		.padding(.leading, hasWarning ? 2 : 0)
+		.padding(.trailing, hasWarning ? 8 : 0)
+		.foregroundStyle(hasWarning ? Color.white : Color.secondary)
+		.background(hasWarning ? Color.red : Color.clear, in: .capsule)
 		.bold()
 		.task(id: recordingDirectory) {
 			await getAvailableSpace()
@@ -59,19 +67,28 @@ public struct AvailableSpaceView: View {
 
 			self.systemSize = diskSpace.totalCapacity
 			self.availableSpace = diskSpace.availableCapacity
+			self.diskError = nil
 		} catch {
+			self.systemSize = nil
+			self.availableSpace = nil
+			self.diskError = error
 			log.error("Failed to get available disk space", error)
 		}
 	}
 }
 
 struct DiskSpace: Equatable {
+	enum Error: Swift.Error, Equatable {
+		case destinationUnavailable(URL)
+	}
+
 	var totalCapacity: Int64?
 	var availableCapacity: Int64?
 
 	static func space(for url: URL, fileManager: FileManager = .default) throws -> Self {
-		let volumeURL = existingFilesystemURL(for: url, fileManager: fileManager)
-		let resourceValues = try? volumeURL.resourceValues(forKeys: [
+		try ensureDestinationDirectoryAvailable(at: url, fileManager: fileManager)
+
+		let resourceValues = try? url.resourceValues(forKeys: [
 			.volumeAvailableCapacityForImportantUsageKey,
 			.volumeAvailableCapacityForOpportunisticUsageKey,
 			.volumeAvailableCapacityKey,
@@ -90,7 +107,7 @@ struct DiskSpace: Equatable {
 		)
 
 		if diskSpace.totalCapacity ?? 0 <= 0 || diskSpace.availableCapacity ?? 0 <= 0 {
-			let attributes = try fileManager.attributesOfFileSystem(forPath: volumeURL.path())
+			let attributes = try fileManager.attributesOfFileSystem(forPath: url.path())
 
 			if diskSpace.totalCapacity ?? 0 <= 0 {
 				diskSpace.totalCapacity = (attributes[.systemSize] as? NSNumber)?.int64Value
@@ -109,16 +126,18 @@ struct DiskSpace: Equatable {
 		return capacities.first { $0 > 0 } ?? capacities.first
 	}
 
-	private static func existingFilesystemURL(for url: URL, fileManager: FileManager) -> URL {
-		var candidate = url.standardizedFileURL
-
-		while !fileManager.fileExists(atPath: candidate.path()) {
-			let parent = candidate.deletingLastPathComponent()
-			guard parent.path() != candidate.path() else { break }
-			candidate = parent
+	private static func ensureDestinationDirectoryAvailable(at url: URL, fileManager: FileManager) throws {
+		var isDirectory: ObjCBool = false
+		if fileManager.fileExists(atPath: url.path(), isDirectory: &isDirectory) {
+			guard isDirectory.boolValue else { throw Error.destinationUnavailable(url) }
+			return
 		}
 
-		return candidate
+		do {
+			try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
+		} catch {
+			throw Error.destinationUnavailable(url)
+		}
 	}
 }
 
