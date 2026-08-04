@@ -4,7 +4,6 @@ import IssueReporting
 import Sentry
 import ServiceManagement
 import SFSafeSymbols
-import Sharing
 import SwiftUI
 
 @main
@@ -12,8 +11,6 @@ struct ISORecorderApp: App {
 	@Environment(\.openWindow) private var openWindow
 	@Dependency(\.recordingManager) private var manager
 	@Dependency(\.remoteControlServer) private var remoteControlServer
-
-	@Shared(.configuration) private var configuration
 
 	@Feature(.remoteControlServer) private var remoteControlServerEnabled
 
@@ -60,7 +57,7 @@ struct ISORecorderApp: App {
 				Button("Open Recordings Directory") {
 					NSWorkspace.shared.selectFile(
 						nil,
-						inFileViewerRootedAtPath: configuration.recordingDirectory.path(percentEncoded: false),
+						inFileViewerRootedAtPath: manager.recordingDirectory.path(percentEncoded: false),
 					)
 				}
 			}

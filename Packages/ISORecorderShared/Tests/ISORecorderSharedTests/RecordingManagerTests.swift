@@ -1,3 +1,4 @@
+import Clocks
 import CustomDump
 import Dependencies
 import Foundation
@@ -149,6 +150,71 @@ struct RecordingManagerTests {
 			let sources = manager.sources
 
 			#expect(sources.isEmpty)
+		}
+	}
+
+	// MARK: - Recording destination
+
+	@Test
+	func recordingDirectoryFallsBackAndReturnsToPreferredDirectory() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recorder/Recordings")
+		let availableDirectories = LockIsolated(Set<URL>())
+		let clock = TestClock()
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+		}
+
+		await withDependencies {
+			$0.continuousClock = clock
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				availableDirectories.value.contains(directory)
+			}
+		} operation: {
+			let manager = RecordingManager()
+			manager.trackRecordingDirectory()
+
+			expectNoDifference(manager.recordingDirectory, Configuration.defaultRecordingDirectoryURL)
+			expectNoDifference(manager.isUsingFallbackRecordingDirectory, true)
+
+			_ = availableDirectories.withValue { $0.insert(preferredDirectory) }
+			await Task.megaYield()
+			await clock.advance(by: RecordingManager.recordingDirectoryRefreshInterval)
+
+			expectNoDifference(manager.recordingDirectory, preferredDirectory)
+			expectNoDifference(manager.isUsingFallbackRecordingDirectory, false)
+
+			_ = availableDirectories.withValue { $0.remove(preferredDirectory) }
+			await clock.advance(by: RecordingManager.recordingDirectoryRefreshInterval)
+
+			expectNoDifference(manager.recordingDirectory, Configuration.defaultRecordingDirectoryURL)
+			expectNoDifference(manager.isUsingFallbackRecordingDirectory, true)
+		}
+	}
+
+	@Test
+	func recordingDirectoryUpdatesImmediatelyWhenPreferenceChanges() {
+		let firstDirectory = URL(filePath: "/Volumes/First/Recordings")
+		let secondDirectory = URL(filePath: "/Volumes/Second/Recordings")
+		let clock = TestClock()
+		$configuration.withLock {
+			$0.recordingDirectory = firstDirectory
+		}
+
+		withDependencies {
+			$0.continuousClock = clock
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { _ in true }
+		} operation: {
+			let manager = RecordingManager()
+			manager.trackRecordingDirectory()
+			expectNoDifference(manager.recordingDirectory, firstDirectory)
+
+			$configuration.withLock {
+				$0.recordingDirectory = secondDirectory
+			}
+			RunLoop.main.run(until: Date())
+
+			expectNoDifference(manager.recordingDirectory, secondDirectory)
+			expectNoDifference(manager.isUsingFallbackRecordingDirectory, false)
 		}
 	}
 

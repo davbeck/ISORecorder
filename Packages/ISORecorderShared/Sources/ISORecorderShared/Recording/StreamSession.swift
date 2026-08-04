@@ -58,6 +58,18 @@ public actor StreamSession {
 		}
 	}
 
+	var recordingDirectory: URL {
+		didSet {
+			guard recordingDirectory != oldValue else { return }
+			audioWriterSession = nil
+			videoWriterSession = nil
+			combinedWriterSession = nil
+			pendingCombinedAudioFrames.removeAll()
+			pendingCombinedVideoFrames.removeAll()
+			resetInfo()
+		}
+	}
+
 	// hack to wait until the Task has started running before returning from start
 	private var isRunning = false
 
@@ -90,7 +102,10 @@ public actor StreamSession {
 		videoEncodingConfig: VideoEncodingConfig,
 		audioEncodingConfig: AudioEncodingConfig,
 		recordingOutputMode: RecordingOutputMode = .default,
+		recordingDirectory: URL? = nil,
 	) {
+		@Shared(.configuration) var configuration
+
 		self.connectionID = connectionID
 		self.frameSource = frameSource
 		self.activeItem = activeItem
@@ -98,6 +113,7 @@ public actor StreamSession {
 		self.videoEncodingConfig = videoEncodingConfig
 		self.audioEncodingConfig = audioEncodingConfig
 		self.recordingOutputMode = recordingOutputMode
+		self.recordingDirectory = recordingDirectory ?? configuration.recordingDirectory
 	}
 
 	private var runTask: Task<Void, Never>? {
@@ -180,12 +196,14 @@ public actor StreamSession {
 		videoEncodingConfig: VideoEncodingConfig,
 		audioEncodingConfig: AudioEncodingConfig,
 		recordingOutputMode: RecordingOutputMode,
+		recordingDirectory: URL,
 	) {
 		self.activeItem = activeItem
 
 		self.videoEncodingConfig = videoEncodingConfig
 		self.audioEncodingConfig = audioEncodingConfig
 		self.recordingOutputMode = recordingOutputMode
+		self.recordingDirectory = recordingDirectory
 	}
 
 	func chop() {
@@ -276,6 +294,7 @@ public actor StreamSession {
 								sampleRate: sampleRate,
 								numberOfChannels: numberOfChannels,
 								encodingConfig: audioEncodingConfig,
+								recordingDirectory: recordingDirectory,
 							)
 							audioWriterSession = writerSession
 
@@ -329,6 +348,7 @@ public actor StreamSession {
 								name: activeItem,
 								size: frame.resolution,
 								encodingConfig: videoEncodingConfig,
+								recordingDirectory: recordingDirectory,
 							)
 							videoWriterSession = writerSession
 
@@ -417,6 +437,7 @@ public actor StreamSession {
 			sampleRate: firstAudioFrame.sampleRate,
 			numberOfChannels: firstAudioFrame.numberOfChannels,
 			audioEncodingConfig: audioEncodingConfig,
+			recordingDirectory: recordingDirectory,
 		)
 		combinedWriterSession = writerSession
 
@@ -493,9 +514,9 @@ class WriterSession {
 		startTime: CMTime,
 		name: String,
 		type: AVFileType,
+		recordingDirectory: URL,
 	) throws {
 		@Dependency(\.date) var date
-		@Shared(.configuration) var configuration
 
 		self.startTime = startTime
 		self.name = name
@@ -521,7 +542,7 @@ class WriterSession {
 		} else {
 			section = "\(time) \(name)"
 		}
-		let url = configuration.recordingDirectory
+		let url = recordingDirectory
 			.appending(component: startDate)
 			.appending(component: section)
 			.appendingPathExtension(for: UTType(type.rawValue) ?? .quickTimeMovie)
@@ -576,6 +597,7 @@ final class AudioWriterSession: WriterSession {
 		sampleRate: Int,
 		numberOfChannels: Int,
 		encodingConfig: AudioEncodingConfig,
+		recordingDirectory: URL,
 	) throws {
 		self.sampleRate = sampleRate
 		self.numberOfChannels = numberOfChannels
@@ -597,7 +619,7 @@ final class AudioWriterSession: WriterSession {
 			fileType = .wav
 		}
 
-		try super.init(startTime: startTime, name: name, type: fileType)
+		try super.init(startTime: startTime, name: name, type: fileType, recordingDirectory: recordingDirectory)
 
 		audioInput.expectsMediaDataInRealTime = true
 		assetWriter.add(audioInput)
@@ -731,6 +753,7 @@ final class VideoWriterSession: WriterSession {
 		name: String,
 		size: CGSize,
 		encodingConfig: VideoEncodingConfig,
+		recordingDirectory: URL,
 	) throws {
 		self.size = size
 
@@ -739,7 +762,7 @@ final class VideoWriterSession: WriterSession {
 			outputSettings: videoOutputSettings(size: size, encodingConfig: encodingConfig),
 		)
 
-		try super.init(startTime: startTime, name: name, type: .mov)
+		try super.init(startTime: startTime, name: name, type: .mov, recordingDirectory: recordingDirectory)
 
 		videoInput.expectsMediaDataInRealTime = true
 		assetWriter.add(videoInput)
@@ -782,6 +805,7 @@ final class CombinedWriterSession: WriterSession {
 		sampleRate: Int,
 		numberOfChannels: Int,
 		audioEncodingConfig: AudioEncodingConfig,
+		recordingDirectory: URL,
 	) throws {
 		self.sampleRate = sampleRate
 		self.numberOfChannels = numberOfChannels
@@ -800,7 +824,7 @@ final class CombinedWriterSession: WriterSession {
 			outputSettings: videoOutputSettings(size: size, encodingConfig: videoEncodingConfig),
 		)
 
-		try super.init(startTime: startTime, name: name, type: .mov)
+		try super.init(startTime: startTime, name: name, type: .mov, recordingDirectory: recordingDirectory)
 
 		audioInput.expectsMediaDataInRealTime = true
 		videoInput.expectsMediaDataInRealTime = true

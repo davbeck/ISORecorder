@@ -16,6 +16,10 @@ public protocol RecordingManagerProtocol: Sendable {
 
 	var currentItemName: String { get nonmutating set }
 
+	var recordingDirectory: URL { get }
+
+	var isUsingFallbackRecordingDirectory: Bool { get }
+
 	var sources: [SourceManager] { get }
 
 	func update(source: Source)
@@ -41,6 +45,12 @@ final class RecordingManager: RecordingManagerProtocol {
 	@ObservationIgnored
 	@Dependency(\.frameSource) private var frameSource
 
+	@ObservationIgnored
+	@Dependency(\.continuousClock) private var clock
+
+	@ObservationIgnored
+	@Dependency(\.recordingDestinationAvailability) private var recordingDestinationAvailability
+
 	private var isProPresenterActive: Bool? {
 		didSet {
 			guard isProPresenterActive != oldValue else { return }
@@ -52,6 +62,10 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	var isActive = false
 
+	private(set) var recordingDirectory = Configuration.defaultRecordingDirectoryURL
+
+	private(set) var isUsingFallbackRecordingDirectory = false
+
 	var proPresenterClient: ProPresenterClient? {
 		proPresenter.client
 	}
@@ -59,12 +73,66 @@ final class RecordingManager: RecordingManagerProtocol {
 	nonisolated init() {}
 
 	func start() async {
+		self.trackRecordingDirectory()
+
 		await authorize(.audio)
 		await authorize(.video)
 
 		self.trackIsActive()
 		self.trackProPresenterItem()
 		self.trackCapture()
+	}
+
+	@ObservationIgnored
+	private var recordingDirectoryTask: Task<Void, Never>?
+
+	static let recordingDirectoryRefreshInterval: Duration = .seconds(5)
+
+	deinit {
+		recordingDirectoryTask?.cancel()
+	}
+
+	func trackRecordingDirectory() {
+		guard recordingDirectoryTask == nil else { return }
+
+		observePreferredRecordingDirectory()
+
+		let timer = clock.timer(interval: Self.recordingDirectoryRefreshInterval)
+		recordingDirectoryTask = Task { [weak self] in
+			for await _ in timer {
+				guard let self else { return }
+				self.updateRecordingDirectory()
+			}
+		}
+	}
+
+	private func observePreferredRecordingDirectory() {
+		withObservationTracking {
+			self.updateRecordingDirectory()
+		} onChange: { [weak self] in
+			guard let self else { return }
+			RunLoop.main.schedule {
+				MainActor.assumeIsolated {
+					self.observePreferredRecordingDirectory()
+				}
+			}
+		}
+	}
+
+	func updateRecordingDirectory() {
+		let preferredDirectory = configuration.recordingDirectory
+		let shouldUseFallback = preferredDirectory != Configuration.defaultRecordingDirectoryURL
+			&& !recordingDestinationAvailability.ensureAvailable(preferredDirectory)
+		let newRecordingDirectory = shouldUseFallback
+			? Configuration.defaultRecordingDirectoryURL
+			: preferredDirectory
+
+		guard newRecordingDirectory != recordingDirectory
+			|| shouldUseFallback != isUsingFallbackRecordingDirectory
+		else { return }
+
+		recordingDirectory = newRecordingDirectory
+		isUsingFallbackRecordingDirectory = shouldUseFallback
 	}
 
 	func authorize(_ type: AVMediaType) async {
@@ -148,6 +216,7 @@ final class RecordingManager: RecordingManagerProtocol {
 		withObservationTracking {
 			if self.isActive {
 				let sources = self.sources
+				let recordingDirectory = self.recordingDirectory
 
 				// stop and remove recorders no longer being tracked
 				for (sourceID, recorder) in recorders {
@@ -174,6 +243,7 @@ final class RecordingManager: RecordingManagerProtocol {
 								videoEncodingConfig: source.videoEncodingConfig,
 								audioEncodingConfig: source.audioEncodingConfig,
 								recordingOutputMode: source.recordingOutputMode,
+								recordingDirectory: recordingDirectory,
 							)
 						}
 					} else {
@@ -184,6 +254,7 @@ final class RecordingManager: RecordingManagerProtocol {
 							videoEncodingConfig: source.videoEncodingConfig,
 							audioEncodingConfig: source.audioEncodingConfig,
 							recordingOutputMode: source.recordingOutputMode,
+							recordingDirectory: recordingDirectory,
 						)
 						recorders[source.id] = recorder
 
@@ -247,6 +318,10 @@ final class RecordingManagerMock: RecordingManagerProtocol {
 	var isActive: Bool = false
 
 	var currentItemName: String = ""
+
+	var recordingDirectory = Configuration.defaultRecordingDirectoryURL
+
+	var isUsingFallbackRecordingDirectory = false
 
 	private(set) var recorders: [Source.ID: StreamSession] = [:]
 

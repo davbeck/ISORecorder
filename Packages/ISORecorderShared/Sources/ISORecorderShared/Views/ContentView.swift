@@ -2,7 +2,6 @@ import Dependencies
 import NDI
 import ProPresenter
 import SFSafeSymbols
-import Sharing
 import SwiftUI
 
 struct InterfaceButtonStyle: ButtonStyle {
@@ -20,8 +19,6 @@ extension ButtonStyle where Self == InterfaceButtonStyle {
 public struct ContentView: View {
 	@Dependency(\.recordingManager) private var manager
 	@Dependency(\.proPresenter) private var proPresenter
-
-	@Shared(.configuration) private var configuration
 
 	public init() {}
 
@@ -60,20 +57,25 @@ public struct ContentView: View {
 
 			VStack(alignment: .trailing) {
 				HStack {
-					Text(configuration.recordingDirectory.path(percentEncoded: false))
+					Text(manager.recordingDirectory.path(percentEncoded: false))
 						.foregroundStyle(.secondary)
 						.truncationMode(.middle)
 						.foregroundStyle(.secondary)
 
 					Button {
-						NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: configuration.recordingDirectory.path)
+						NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: manager.recordingDirectory.path)
 					} label: {
 						Image(systemSymbol: .arrowRightCircleFill)
 					}
 					.buttonStyle(.link)
 				}
 
-				AvailableSpaceView(recordingDirectory: configuration.recordingDirectory)
+				if manager.isUsingFallbackRecordingDirectory {
+					Label("Preferred destination unavailable; using default", systemSymbol: .exclamationmarkCircleFill)
+						.foregroundStyle(.orange)
+				}
+
+				AvailableSpaceView(recordingDirectory: manager.recordingDirectory)
 			}
 			.lineLimit(1)
 			.padding()
