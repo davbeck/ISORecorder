@@ -29,6 +29,12 @@ public protocol FrameSource: Sendable, Identifiable {
 	var hasVideo: Bool { get }
 
 	func frames() -> any AsyncSequence<Frame, Never>
+
+	func update(formatConfig: AVDeviceFormatConfig) async
+}
+
+public extension FrameSource {
+	func update(formatConfig: AVDeviceFormatConfig) async {}
 }
 
 struct FrameSourceFactory: Sendable {

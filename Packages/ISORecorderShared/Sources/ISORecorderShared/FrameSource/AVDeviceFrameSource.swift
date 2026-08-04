@@ -63,38 +63,46 @@ actor AVDeviceFrameSource: FrameSource {
 
 			captureSession.commitConfiguration()
 			captureSession.startRunning()
-
-			// Configure device format AFTER the session starts
-			// On macOS, the session applies its preset during startRunning(),
-			// so we must set the format afterwards to override it
-			if device.hasMediaType(.video) {
-				try device.lockForConfiguration()
-
-				if let selectedFormat = formatConfig.selectFormat(from: device.formats) {
-					log.debug("AVDeviceFrameSource: Selecting format \(selectedFormat.formatDescription.dimensions.width)x\(selectedFormat.formatDescription.dimensions.height) (mode: \(formatConfig.mode))")
-
-					device.activeFormat = selectedFormat
-
-					// Set frame rate to the maximum supported by this format
-					if let maxFrameRateRange = selectedFormat.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
-						device.activeVideoMinFrameDuration = maxFrameRateRange.minFrameDuration
-						device.activeVideoMaxFrameDuration = maxFrameRateRange.minFrameDuration
-						log.debug("AVDeviceFrameSource: Set frame rate to \(maxFrameRateRange.maxFrameRate) fps")
-					}
-				} else {
-					log.warning("AVDeviceFrameSource: No format selected, using device default")
-				}
-
-				device.unlockForConfiguration()
-
-				// Log the actual active format after configuration
-				let finalDims = device.activeFormat.formatDescription.dimensions
-				log.info("AVDeviceFrameSource: Final format is \(finalDims.width)x\(finalDims.height)")
-			}
+			// On macOS, startRunning() applies the session preset, so choose the
+			// device format afterward to keep it from being overwritten.
+			try Self.configure(device: device, formatConfig: formatConfig)
 		} catch {
 			log.error("AVDeviceFrameSource: Failed to configure device: \(error)")
 			return nil
 		}
+	}
+
+	func update(formatConfig: AVDeviceFormatConfig) {
+		do {
+			try Self.configure(device: device, formatConfig: formatConfig)
+		} catch {
+			log.error("AVDeviceFrameSource: Failed to update device format", error)
+		}
+	}
+
+	private static func configure(device: AVCaptureDevice, formatConfig: AVDeviceFormatConfig) throws {
+		guard device.hasMediaType(.video) else { return }
+
+		try device.lockForConfiguration()
+		defer { device.unlockForConfiguration() }
+
+		guard let selectedFormat = formatConfig.selectFormat(from: device.formats) else {
+			log.warning("AVDeviceFrameSource: No format selected, using device default")
+			return
+		}
+
+		let dimensions = selectedFormat.formatDescription.dimensions
+		log.debug("AVDeviceFrameSource: Selecting format \(dimensions.width)x\(dimensions.height) (mode: \(formatConfig.mode))")
+		device.activeFormat = selectedFormat
+
+		if let maxFrameRateRange = selectedFormat.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
+			device.activeVideoMinFrameDuration = maxFrameRateRange.minFrameDuration
+			device.activeVideoMaxFrameDuration = maxFrameRateRange.minFrameDuration
+			log.debug("AVDeviceFrameSource: Set frame rate to \(maxFrameRateRange.maxFrameRate) fps")
+		}
+
+		let finalDimensions = device.activeFormat.formatDescription.dimensions
+		log.info("AVDeviceFrameSource: Final format is \(finalDimensions.width)x\(finalDimensions.height)")
 	}
 
 	nonisolated func frames() -> any AsyncSequence<Frame, Never> {

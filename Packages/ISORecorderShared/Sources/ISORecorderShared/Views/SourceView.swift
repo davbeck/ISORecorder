@@ -32,6 +32,7 @@ struct SourceView: View {
 	var source: SourceManager
 
 	@State private var duration: Duration?
+	@State private var videoResolution: CGSize?
 
 	var body: some View {
 		VStack(alignment: .leading) {
@@ -58,10 +59,13 @@ struct SourceView: View {
 					Rectangle()
 
 					if videoPreviewsEnabled {
-						AVSampleBufferView(frameSource: source.frameSource)
+						AVSampleBufferView(
+							frameSource: source.frameSource,
+							resolution: $videoResolution,
+						)
 					}
 				}
-				.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
+				.aspectRatio(videoResolution ?? CGSize(width: 16, height: 9), contentMode: .fit)
 			}
 
 			if source.frameSource.hasAudio {

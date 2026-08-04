@@ -6,36 +6,30 @@ struct AVDeviceFormatPicker: View {
 	var device: AVCaptureDevice?
 
 	var body: some View {
-		Picker("Format", selection: formatBinding) {
+		Picker("Format", selection: $config.mode) {
 			Text("Highest Quality")
 				.tag(AVDeviceFormatConfig.Mode.highest)
 
 			if let device {
 				Divider()
 
-				ForEach(uniqueFormats(from: device.formats), id: \.self) { format in
-					Text(formatLabel(format))
-						.tag(AVDeviceFormatConfig.Mode.specific(
-							width: Int(format.formatDescription.dimensions.width),
-							height: Int(format.formatDescription.dimensions.height),
-							frameRate: format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0,
-						))
+				ForEach(formatOptions(from: device.formats)) { option in
+					Text(option.label)
+						.tag(option.id)
 				}
 			}
 		}
 	}
 
-	private var formatBinding: Binding<AVDeviceFormatConfig.Mode> {
-		Binding(
-			get: { config.mode },
-			set: { config.mode = $0 },
-		)
+	private struct FormatOption: Identifiable {
+		var id: AVDeviceFormatConfig.Mode
+		var label: String
 	}
 
-	/// Returns unique formats based on resolution and max frame rate, sorted by quality (highest first)
-	private func uniqueFormats(from formats: [AVCaptureDevice.Format]) -> [AVCaptureDevice.Format] {
-		var seen = Set<String>()
-		var result: [AVCaptureDevice.Format] = []
+	/// Returns options with immutable, unique IDs, sorted by quality (highest first).
+	private func formatOptions(from formats: [AVCaptureDevice.Format]) -> [FormatOption] {
+		var seen = Set<AVDeviceFormatConfig.Mode>()
+		var result: [FormatOption] = []
 
 		// Sort by resolution descending, then by frame rate descending
 		let sorted = formats.sorted { a, b in
@@ -56,12 +50,13 @@ struct AVDeviceFormatPicker: View {
 		for format in sorted {
 			let dims = format.formatDescription.dimensions
 			let frameRate = format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
-			let key = "\(dims.width)x\(dims.height)@\(Int(frameRate))"
-
-			if !seen.contains(key) {
-				seen.insert(key)
-				result.append(format)
-			}
+			let mode = AVDeviceFormatConfig.Mode.specific(
+				width: Int(dims.width),
+				height: Int(dims.height),
+				frameRate: frameRate,
+			)
+			guard seen.insert(mode).inserted else { continue }
+			result.append(FormatOption(id: mode, label: formatLabel(format)))
 		}
 
 		return result

@@ -79,15 +79,15 @@ struct SourceTests {
 			#expect(dims.width > 0)
 			#expect(dims.height > 0)
 
-			// Verify it's a landscape format (width >= height)
-			#expect(dims.width >= dims.height, "Selected format should be landscape orientation")
+			// Verify it's a landscape format (square formats are not landscape)
+			#expect(dims.width > dims.height, "Selected format should be landscape orientation")
 
 			// Verify no other landscape format has higher resolution
 			let selectedPixels = Int(dims.width) * Int(dims.height)
 			for format in device.formats {
 				let otherDims = format.formatDescription.dimensions
 				// Only compare against other landscape formats
-				if otherDims.width >= otherDims.height {
+				if otherDims.width > otherDims.height {
 					let otherPixels = Int(otherDims.width) * Int(otherDims.height)
 					#expect(selectedPixels >= otherPixels, "Selected format should have highest resolution among landscape formats")
 				}

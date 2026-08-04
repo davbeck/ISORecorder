@@ -18,6 +18,8 @@ public protocol RecordingManagerProtocol: Sendable {
 
 	var sources: [SourceManager] { get }
 
+	func update(source: Source)
+
 	func chop()
 }
 
@@ -96,26 +98,50 @@ final class RecordingManager: RecordingManagerProtocol {
 	private var recorders: [Source.ID: StreamSession] = [:]
 	@ObservationIgnored
 	private var connections: [ConnectionID: any FrameSource] = [:]
+	@ObservationIgnored
+	private var connectionFormatConfigs: [ConnectionID: AVDeviceFormatConfig] = [:]
 	var sources: [SourceManager] {
 		let configSources = configuration.sources
 		let configSourceIDs = configSources.map(\.connectionType)
 
 		connections = connections.filter { configSourceIDs.contains($0.key) }
+		connectionFormatConfigs = connectionFormatConfigs.filter { configSourceIDs.contains($0.key) }
 
 		let sources = configSources.compactMap { source -> SourceManager? in
 			let recorder = self.recorders[source.id]
 
 			if let frameSource = connections[source.connectionType] {
+				updateFormatIfNeeded(for: source, frameSource: frameSource)
 				return SourceManager(config: source, frameSource: frameSource, recorder: recorder)
 			} else {
 				guard let frameSource = self.frameSource.create(for: source) else { return nil }
 				connections[source.connectionType] = frameSource
+				if case .videoDevice = source.connectionType {
+					connectionFormatConfigs[source.connectionType] = source.avDeviceFormatConfig
+				}
 
 				return SourceManager(config: source, frameSource: frameSource, recorder: recorder)
 			}
 		}
 
 		return sources
+	}
+
+	func update(source: Source) {
+		guard let frameSource = connections[source.connectionType] else { return }
+		updateFormatIfNeeded(for: source, frameSource: frameSource)
+	}
+
+	private func updateFormatIfNeeded(for source: Source, frameSource: any FrameSource) {
+		guard
+			case .videoDevice = source.connectionType,
+			connectionFormatConfigs[source.connectionType] != source.avDeviceFormatConfig
+		else { return }
+
+		connectionFormatConfigs[source.connectionType] = source.avDeviceFormatConfig
+		Task {
+			await frameSource.update(formatConfig: source.avDeviceFormatConfig)
+		}
 	}
 
 	func trackCapture() {
@@ -215,6 +241,8 @@ final class RecordingManager: RecordingManagerProtocol {
 @Observable
 final class RecordingManagerMock: RecordingManagerProtocol {
 	func start() async {}
+
+	func update(source: Source) {}
 
 	var isActive: Bool = false
 

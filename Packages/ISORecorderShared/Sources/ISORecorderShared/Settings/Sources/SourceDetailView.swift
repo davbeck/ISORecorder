@@ -1,11 +1,14 @@
 import AVFoundation
+import Dependencies
 import NDI
 import SFSafeSymbols
 import Sharing
 import SwiftUI
 
+@MainActor
 final class SourceDetailCoordinator {
 	@Shared(.configuration) private var configuration
+	@Dependency(\.recordingManager) private var recordingManager
 
 	let id: Source.ID
 
@@ -83,6 +86,9 @@ final class SourceDetailCoordinator {
 		set {
 			$configuration.withLock {
 				$0.sources[id: id]?.avDeviceFormatConfig = newValue
+			}
+			if let source = configuration.sources[id: id] {
+				recordingManager.update(source: source)
 			}
 		}
 	}

@@ -4,23 +4,27 @@ import SwiftUI
 
 struct AVSampleBufferView: CALayerRepresentable {
 	var frameSource: any FrameSource
+	@Binding var resolution: CGSize?
 
-	var contentsGravity: CALayerContentsGravity = .resizeAspect
+	var videoGravity: AVLayerVideoGravity = .resizeAspect
 
 	func makeCALayer(context: Context) -> AVSampleBufferDisplayLayer {
 		AVSampleBufferDisplayLayer()
 	}
 
 	func updateCALayer(_ layer: CALayerType, context: Context) {
-		// Also set the underlying contentsGravity for completeness
-		layer.contentsGravity = self.contentsGravity
+		layer.videoGravity = self.videoGravity
 
 		// Drive frame enqueuing via the coordinator
-		context.coordinator.update(layer: layer, frameSource: frameSource)
+		context.coordinator.update(
+			layer: layer,
+			frameSource: frameSource,
+			resolution: $resolution,
+		)
 	}
 
 	func makeCoordinator() -> Coordinator {
-		Coordinator()
+		Coordinator(resolution: $resolution)
 	}
 
 	@MainActor
@@ -28,11 +32,22 @@ struct AVSampleBufferView: CALayerRepresentable {
 		var layer: AVSampleBufferDisplayLayer?
 		var frameSource: (any FrameSource)?
 		var controlTimebase: CMTimebase?
+		var resolution: Binding<CGSize?>
 
 		var framesTask: Task<Void, Never>?
 		var isTimebaseSynchronized: Bool = false
 
-		func update(layer: AVSampleBufferDisplayLayer, frameSource: any FrameSource) {
+		init(resolution: Binding<CGSize?>) {
+			self.resolution = resolution
+		}
+
+		func update(
+			layer: AVSampleBufferDisplayLayer,
+			frameSource: any FrameSource,
+			resolution: Binding<CGSize?>,
+		) {
+			self.resolution = resolution
+
 			guard layer != self.layer || frameSource.id != self.frameSource?.id else {
 				return
 			}
@@ -80,6 +95,9 @@ struct AVSampleBufferView: CALayerRepresentable {
 					case let .video(frame):
 						guard let sampleBuffer = frame.sampleBuffer else {
 							continue
+						}
+						if self.resolution.wrappedValue != frame.resolution {
+							self.resolution.wrappedValue = frame.resolution
 						}
 
 						let pts = frame.presentationTime

@@ -10,6 +10,7 @@ final class MockFrameSource: FrameSource {
 	private struct State: Sendable {
 		var lastVideoFrame: Frame?
 		var continuations: [UUID: AsyncStream<Frame>.Continuation] = [:]
+		var formatConfigs: [AVDeviceFormatConfig] = []
 	}
 
 	private let state: Mutex<State> = .init(.init())
@@ -54,6 +55,16 @@ final class MockFrameSource: FrameSource {
 				continuation.yield(frame)
 			}
 		}
+	}
+
+	func update(formatConfig: AVDeviceFormatConfig) async {
+		state.withLock {
+			$0.formatConfigs.append(formatConfig)
+		}
+	}
+
+	var formatConfigs: [AVDeviceFormatConfig] {
+		state.withLock { $0.formatConfigs }
 	}
 
 	static func audioOnly() -> Self {

@@ -49,7 +49,7 @@ struct LogHandler {
 
 	private func file(_ message: String, level: Level) {
 		Task {
-			try await fileLogHandler?.log(message, level: level)
+			try? await fileLogHandler?.log(message, level: level)
 		}
 	}
 

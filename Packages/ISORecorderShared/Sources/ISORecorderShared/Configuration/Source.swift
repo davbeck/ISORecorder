@@ -52,14 +52,13 @@ public struct AVDeviceFormatConfig: Codable, Hashable, Sendable {
 
 		switch mode {
 		case .highest:
-			// Select highest resolution, preferring landscape (width >= height) over square/portrait
+			// Select highest resolution, preferring landscape over square/portrait
 			return formats.max { a, b in
 				let aRes = a.formatDescription.dimensions
 				let bRes = b.formatDescription.dimensions
 
-				// Prefer landscape formats (width >= height) over square/portrait
-				let aIsLandscape = aRes.width >= aRes.height
-				let bIsLandscape = bRes.width >= bRes.height
+				let aIsLandscape = aRes.width > aRes.height
+				let bIsLandscape = bRes.width > bRes.height
 				if aIsLandscape != bIsLandscape {
 					return bIsLandscape
 				}

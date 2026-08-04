@@ -1,3 +1,4 @@
+import CustomDump
 import Dependencies
 import Foundation
 import ProPresenter
@@ -94,6 +95,41 @@ struct RecordingManagerTests {
 
 			// Should only create one frame source
 			#expect(createCount.value == 1)
+		}
+	}
+
+	@Test
+	func updatePropagatesFormatChangesToExistingFrameSources() async {
+		let source = Source(
+			connectionType: .videoDevice(id: "camera"),
+			defaultName: "Camera",
+		)
+		$configuration.withLock {
+			$0.sources = [source]
+		}
+
+		let frameSource = MockFrameSource(id: source.connectionType)
+		await withDependencies {
+			$0.frameSource = FrameSourceFactory { _ in frameSource }
+		} operation: {
+			let manager = RecordingManager()
+			_ = manager.sources
+
+			let formatConfig = AVDeviceFormatConfig(
+				mode: .specific(width: 1920, height: 1080, frameRate: 30),
+			)
+			var sourceWithUpdatedFormat = source
+			sourceWithUpdatedFormat.avDeviceFormatConfig = formatConfig
+			let updatedSource = sourceWithUpdatedFormat
+
+			await expectDifference(frameSource.formatConfigs) {
+				await MainActor.run {
+					manager.update(source: updatedSource)
+				}
+				await Task.megaYield()
+			} changes: {
+				$0.append(formatConfig)
+			}
 		}
 	}
 
