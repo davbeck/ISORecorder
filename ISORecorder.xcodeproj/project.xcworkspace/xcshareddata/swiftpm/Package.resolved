@@ -87,8 +87,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-dependencies.git",
       "state" : {
-        "revision" : "a10f9feeb214bc72b5337b6ef6d5a029360db4cc",
-        "version" : "1.10.0"
+        "revision" : "8dc1fbf2f6255a73dec53b4648164884898db4c5",
+        "version" : "1.14.1"
       }
     },
     {
@@ -114,7 +114,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-ndi.git",
       "state" : {
-        "revision" : "4b22d278a29162d289bef964cc1dbaacf4a39a1d"
+        "revision" : "2fcbd2cccff7d1bfe7bd9dbf9a5dcf2f6cb7b55b"
       }
     },
     {
@@ -140,7 +140,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-propresenter.git",
       "state" : {
-        "revision" : "477b8a3416dd13f3d280c06e50040ee9d269778a"
+        "revision" : "e53b3255d1d04ae9cbcff99511c124ba65d3f240"
       }
     },
     {
