@@ -1,5 +1,5 @@
 {
-  "originHash" : "882cf65fd6c18ab466a4fcf297cf39cf0b21f3c12aaf089dab3b476c949165f7",
+  "originHash" : "4b3358005028d3413e2c6986db4bae6b44c6614379a70634603b5fe3bb7c7965",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "1f7c0f76667ca68710d4eb9aa83fbf78669c586c",
         "version" : "0.1.0"
+      }
+    },
+    {
+      "identity" : "sentry-cocoa",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/getsentry/sentry-cocoa.git",
+      "state" : {
+        "revision" : "f196cbb98e0388381d57908f2f5a9bdc385cde68",
+        "version" : "8.58.4"
       }
     },
     {
@@ -78,8 +87,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-dependencies.git",
       "state" : {
-        "revision" : "a10f9feeb214bc72b5337b6ef6d5a029360db4cc",
-        "version" : "1.10.0"
+        "revision" : "8dc1fbf2f6255a73dec53b4648164884898db4c5",
+        "version" : "1.14.1"
       }
     },
     {
@@ -96,7 +105,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-ndi.git",
       "state" : {
-        "revision" : "4b22d278a29162d289bef964cc1dbaacf4a39a1d"
+        "revision" : "2fcbd2cccff7d1bfe7bd9dbf9a5dcf2f6cb7b55b"
       }
     },
     {
@@ -122,7 +131,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-propresenter.git",
       "state" : {
-        "revision" : "477b8a3416dd13f3d280c06e50040ee9d269778a"
+        "revision" : "e53b3255d1d04ae9cbcff99511c124ba65d3f240"
       }
     },
     {
@@ -130,8 +139,17 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-sharing.git",
       "state" : {
-        "revision" : "3bfc408cc2d0bee2287c174da6b1c76768377818",
-        "version" : "2.7.4"
+        "revision" : "8244fe63bf43e58188ab13851ad693eecf6a9e90",
+        "version" : "2.9.1"
+      }
+    },
+    {
+      "identity" : "swift-subprocess",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/swiftlang/swift-subprocess.git",
+      "state" : {
+        "revision" : "11633673a41f509f8945f23c96c7acd4adafd679",
+        "version" : "0.5.0"
       }
     },
     {
@@ -141,6 +159,15 @@
       "state" : {
         "revision" : "4799286537280063c85a32f09884cfbca301b1a1",
         "version" : "602.0.0"
+      }
+    },
+    {
+      "identity" : "swift-system",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-system",
+      "state" : {
+        "revision" : "704705c5c51156ede21172a38654d522ce487074",
+        "version" : "1.8.0"
       }
     },
     {

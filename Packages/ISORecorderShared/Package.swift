@@ -15,7 +15,7 @@ let package = Package(
 	dependencies: [
 		.package(url: "https://github.com/SFSafeSymbols/SFSafeSymbols.git", from: "7.0.0"),
 		.package(url: "https://github.com/pointfreeco/swift-dependencies.git", from: "1.10.1"),
-		.package(url: "https://github.com/pointfreeco/swift-sharing.git", from: "2.2.0"),
+		.package(url: "https://github.com/pointfreeco/swift-sharing.git", from: "2.8.1"),
 		.package(url: "https://github.com/helje5/NWHTTPProtocol.git", from: "0.1.0"),
 		.package(url: "https://github.com/apple/swift-algorithms.git", from: "1.2.1"),
 		.package(url: "https://github.com/swiftlang/swift-subprocess.git", from: "0.3.0"),

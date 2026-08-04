@@ -1,5 +1,5 @@
 {
-  "originHash" : "5afe7bdb9520efb9c928fef2b189be420b8f85d091e0b7b3766d57476555010d",
+  "originHash" : "be4ab949db7ac6d9e1ee50f7dbd4f67811baaeb9ed21adad48e9df160b36fa42",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -148,8 +148,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/swift-sharing.git",
       "state" : {
-        "revision" : "3bfc408cc2d0bee2287c174da6b1c76768377818",
-        "version" : "2.7.4"
+        "revision" : "8244fe63bf43e58188ab13851ad693eecf6a9e90",
+        "version" : "2.9.1"
       }
     },
     {
