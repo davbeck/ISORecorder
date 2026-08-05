@@ -102,7 +102,7 @@ struct RecordingManagerTests {
 	@Test
 	func updatePropagatesFormatChangesToExistingFrameSources() async {
 		let source = Source(
-			connectionType: .videoDevice(id: "camera"),
+			connectionType: .videoDevice(id: "camera", audioID: "microphone"),
 			defaultName: "Camera",
 		)
 		$configuration.withLock {
@@ -123,14 +123,10 @@ struct RecordingManagerTests {
 			sourceWithUpdatedFormat.avDeviceFormatConfig = formatConfig
 			let updatedSource = sourceWithUpdatedFormat
 
-			await expectDifference(frameSource.formatConfigs) {
-				await MainActor.run {
-					manager.update(source: updatedSource)
-				}
-				await Task.megaYield()
-			} changes: {
-				$0.append(formatConfig)
-			}
+			let updateTask = manager.update(source: updatedSource)
+			await updateTask?.value
+
+			#expect(frameSource.formatConfigs == [formatConfig])
 		}
 	}
 

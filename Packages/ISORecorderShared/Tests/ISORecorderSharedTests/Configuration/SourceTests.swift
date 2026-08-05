@@ -37,6 +37,42 @@ struct SourceTests {
 		#expect(decoded.defaultName == original.defaultName)
 	}
 
+	@Test func pairedAVSourceRoundTripEncoding() throws {
+		let original = Source(
+			connectionType: .videoDevice(id: "video", audioID: "audio"),
+			customName: "Capture Card",
+			defaultName: "USB Video",
+			recordingOutputMode: .combinedAudioVideo,
+		)
+
+		let data = try JSONEncoder().encode(original)
+		let decoded = try JSONDecoder().decode(Source.self, from: data)
+
+		#expect(decoded == original)
+	}
+
+	@Test func updatingAVDevicePairingPreservesSourceIdentity() {
+		let id = UUID()
+		var source = Source(
+			id: id,
+			connectionType: .videoDevice(id: "video"),
+			defaultName: "Video",
+		)
+
+		source.updateAVDevices(videoID: "video", audioID: "audio")
+
+		#expect(source.id == id)
+		#expect(source.connectionType == .videoDevice(id: "video", audioID: "audio"))
+		#expect(source.recordingOutputMode == .separateFiles)
+
+		source.recordingOutputMode = .combinedAudioVideo
+		source.updateAVDevices(videoID: nil, audioID: "audio")
+
+		#expect(source.id == id)
+		#expect(source.connectionType == .audioDevice(id: "audio"))
+		#expect(source.recordingOutputMode == .separateFiles)
+	}
+
 	@Test func sourceWithAVDeviceFormatConfig() throws {
 		var source = Source.ndi("Test")
 		source.avDeviceFormatConfig = AVDeviceFormatConfig(mode: .specific(width: 1920, height: 1080, frameRate: 30))

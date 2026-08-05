@@ -66,10 +66,14 @@ struct SourceList: View {
 		switch source.connectionType {
 		case let .ndi(name):
 			return NDIFindManager.shared?.sources.contains { $0.name == name } ?? false
-		case let .videoDevice(id):
-			return AVCaptureDevice(uniqueID: id) != nil
+		case let .videoDevice(id, audioID):
+			let hasVideoDevice = AVCaptureDevice(uniqueID: id)?.hasMediaType(.video) == true
+			let hasAudioDevice = audioID.map {
+				AVCaptureDevice(uniqueID: $0)?.hasMediaType(.audio) == true
+			} ?? true
+			return hasVideoDevice && hasAudioDevice
 		case let .audioDevice(id):
-			return AVCaptureDevice(uniqueID: id) != nil
+			return AVCaptureDevice(uniqueID: id)?.hasMediaType(.audio) == true
 		}
 	}
 

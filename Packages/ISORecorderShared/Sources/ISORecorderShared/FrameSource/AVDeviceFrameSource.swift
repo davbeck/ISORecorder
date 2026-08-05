@@ -3,7 +3,8 @@ import AVFoundation
 actor AVDeviceFrameSource: FrameSource {
 	let id: ConnectionID
 
-	let device: AVCaptureDevice
+	let videoDevice: AVCaptureDevice?
+	let audioDevice: AVCaptureDevice?
 
 	nonisolated let name: String
 
@@ -19,65 +20,131 @@ actor AVDeviceFrameSource: FrameSource {
 	let delegate = SampleBufferDelegate()
 
 	init?(source: Source) {
+		let videoDeviceID = source.connectionType.videoDeviceID
+		let audioDeviceID = source.connectionType.audioDeviceID
+		let videoDevice = videoDeviceID
+			.flatMap(AVCaptureDevice.init(uniqueID:))
+			.flatMap { $0.hasMediaType(.video) ? $0 : nil }
+		let audioDevice = audioDeviceID
+			.flatMap(AVCaptureDevice.init(uniqueID:))
+			.flatMap { $0.hasMediaType(.audio) ? $0 : nil }
+
 		guard
-			let deviceID = source.connectionType.deviceID,
-			let device = AVCaptureDevice(uniqueID: deviceID)
+			videoDeviceID == nil || videoDevice != nil,
+			audioDeviceID == nil || audioDevice != nil,
+			videoDevice != nil || audioDevice != nil
 		else { return nil }
 
 		self.id = source.connectionType
-		self.device = device
+		self.videoDevice = videoDevice
+		self.audioDevice = audioDevice
 
 		self.name = source.name
 		self.connectionType = source.connectionType
 
-		self.hasAudio = device.hasMediaType(.audio)
-		self.hasVideo = device.hasMediaType(.video)
+		self.hasAudio = audioDevice != nil
+		self.hasVideo = videoDevice != nil
 
 		let formatConfig = source.avDeviceFormatConfig
+		var isConfiguring = false
 
 		do {
 			captureSession.beginConfiguration()
+			isConfiguring = true
 
-			let captureDeviceInput = try AVCaptureDeviceInput(device: device)
-			if captureSession.canAddInput(captureDeviceInput) {
-				captureSession.addInput(captureDeviceInput)
-			} else {
-				fatalError()
+			var inputsByDeviceID: [String: AVCaptureDeviceInput] = [:]
+			for device in [videoDevice, audioDevice].compactMap({ $0 })
+				where inputsByDeviceID[device.uniqueID] == nil
+			{
+				let captureDeviceInput = try AVCaptureDeviceInput(device: device)
+				guard captureSession.canAddInput(captureDeviceInput) else {
+					throw ConfigurationError.cannotAddInput(device.localizedName)
+				}
+				captureSession.addInputWithNoConnections(captureDeviceInput)
+				inputsByDeviceID[device.uniqueID] = captureDeviceInput
 			}
 
-			if device.hasMediaType(.audio) {
+			if let audioDevice,
+			   let audioInput = inputsByDeviceID[audioDevice.uniqueID]
+			{
 				captureAudioOutput.setSampleBufferDelegate(
 					delegate,
 					queue: delegate.queue,
 				)
-				captureSession.addOutput(captureAudioOutput)
+				guard captureSession.canAddOutput(captureAudioOutput) else {
+					throw ConfigurationError.cannotAddOutput(.audio)
+				}
+				captureSession.addOutputWithNoConnections(captureAudioOutput)
+
+				let audioPorts = audioInput.ports.filter { $0.mediaType == .audio }
+				let audioConnection = AVCaptureConnection(
+					inputPorts: audioPorts,
+					output: captureAudioOutput,
+				)
+				guard !audioPorts.isEmpty,
+				      captureSession.canAddConnection(audioConnection)
+				else {
+					throw ConfigurationError.cannotAddConnection(.audio)
+				}
+				captureSession.addConnection(audioConnection)
 			}
 
-			if device.hasMediaType(.video) {
+			if let videoDevice,
+			   let videoInput = inputsByDeviceID[videoDevice.uniqueID]
+			{
 				captureVideoOutput.setSampleBufferDelegate(
 					delegate,
 					queue: delegate.queue,
 				)
-				captureSession.addOutput(captureVideoOutput)
+				guard captureSession.canAddOutput(captureVideoOutput) else {
+					throw ConfigurationError.cannotAddOutput(.video)
+				}
+				captureSession.addOutputWithNoConnections(captureVideoOutput)
+
+				let videoPorts = videoInput.ports.filter { $0.mediaType == .video }
+				let videoConnection = AVCaptureConnection(
+					inputPorts: videoPorts,
+					output: captureVideoOutput,
+				)
+				guard !videoPorts.isEmpty,
+				      captureSession.canAddConnection(videoConnection)
+				else {
+					throw ConfigurationError.cannotAddConnection(.video)
+				}
+				captureSession.addConnection(videoConnection)
 			}
 
 			captureSession.commitConfiguration()
+			isConfiguring = false
 			captureSession.startRunning()
 			// On macOS, startRunning() applies the session preset, so choose the
 			// device format afterward to keep it from being overwritten.
-			try Self.configure(device: device, formatConfig: formatConfig)
+			if let videoDevice {
+				try Self.configure(device: videoDevice, formatConfig: formatConfig)
+			}
 		} catch {
+			if isConfiguring {
+				captureSession.commitConfiguration()
+			}
 			log.error("AVDeviceFrameSource: Failed to configure device: \(error)")
 			return nil
 		}
 	}
 
 	func update(formatConfig: AVDeviceFormatConfig) {
+		guard let videoDevice else { return }
+
 		do {
-			try Self.configure(device: device, formatConfig: formatConfig)
+			try Self.configure(device: videoDevice, formatConfig: formatConfig)
 		} catch {
 			log.error("AVDeviceFrameSource: Failed to update device format", error)
 		}
+	}
+
+	private enum ConfigurationError: Error {
+		case cannotAddInput(String)
+		case cannotAddOutput(AVMediaType)
+		case cannotAddConnection(AVMediaType)
 	}
 
 	private static func configure(device: AVCaptureDevice, formatConfig: AVDeviceFormatConfig) throws {

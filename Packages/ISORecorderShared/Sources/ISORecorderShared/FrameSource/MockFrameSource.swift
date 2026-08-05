@@ -10,6 +10,7 @@ final class MockFrameSource: FrameSource {
 	private struct State: Sendable {
 		var lastVideoFrame: Frame?
 		var continuations: [UUID: AsyncStream<Frame>.Continuation] = [:]
+		var subscriberWaiters: [CheckedContinuation<Void, Never>] = []
 		var formatConfigs: [AVDeviceFormatConfig] = []
 	}
 
@@ -25,21 +26,53 @@ final class MockFrameSource: FrameSource {
 		let id = UUID()
 		let (stream, continuation) = AsyncStream<Frame>.makeStream()
 
-		state.withLock {
-			$0.continuations[id] = continuation
-
-			if let lastVideoFrame = $0.lastVideoFrame {
-				continuation.yield(lastVideoFrame)
-			}
-		}
-
 		continuation.onTermination = { _ in
 			self.state.withLock {
 				$0.continuations[id] = nil
 			}
 		}
 
+		let subscriberWaiters = state.withLock {
+			$0.continuations[id] = continuation
+
+			if let lastVideoFrame = $0.lastVideoFrame {
+				continuation.yield(lastVideoFrame)
+			}
+
+			let waiters = $0.subscriberWaiters
+			$0.subscriberWaiters.removeAll()
+			return waiters
+		}
+		for waiter in subscriberWaiters {
+			waiter.resume()
+		}
+
 		return stream
+	}
+
+	func waitForSubscriber() async {
+		if state.withLock({ !$0.continuations.isEmpty }) {
+			return
+		}
+
+		await withCheckedContinuation { waiter in
+			let shouldResume = state.withLock { state in
+				guard state.continuations.isEmpty else { return true }
+				state.subscriberWaiters.append(waiter)
+				return false
+			}
+
+			if shouldResume {
+				waiter.resume()
+			}
+		}
+	}
+
+	func finish() {
+		let continuations = state.withLock { Array($0.continuations.values) }
+		for continuation in continuations {
+			continuation.finish()
+		}
 	}
 
 	func send(_ frame: Frame) {

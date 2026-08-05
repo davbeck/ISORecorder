@@ -6,7 +6,7 @@ struct VideoCodecQualityPicker: View {
 	var losslessAvailable: Bool
 
 	var body: some View {
-		Picker("Quality", selection: $quality) {
+		Picker("Encoding Quality", selection: $quality) {
 			Section("Constant") {
 				Text("Low")
 					.tag(VideoEncodingConfig.Quality.constantLow)

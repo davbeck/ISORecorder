@@ -2,12 +2,21 @@ import AVFoundation
 import Foundation
 import VideoToolbox
 
+typealias AVDeviceAudioCapabilityResolver = @Sendable (String) -> Bool?
+
+extension CodingUserInfoKey {
+	static let avDeviceAudioCapabilityResolver = CodingUserInfoKey(
+		rawValue: "co.davidbeck.ISORecorder.avDeviceAudioCapabilityResolver",
+	)!
+}
+
 /// Represents the type of connection for a recording source
 public enum ConnectionID: Codable, Equatable, Hashable, Sendable {
 	/// NDI network source identified by its name
 	case ndi(name: String)
-	/// AVFoundation video capture device identified by uniqueID
-	case videoDevice(id: String)
+	/// AVFoundation video capture device and an optional paired audio device,
+	/// identified by their uniqueIDs
+	case videoDevice(id: String, audioID: String? = nil)
 	/// AVFoundation audio capture device identified by uniqueID
 	case audioDevice(id: String)
 
@@ -15,18 +24,46 @@ public enum ConnectionID: Codable, Equatable, Hashable, Sendable {
 	public var identifier: String {
 		switch self {
 		case let .ndi(name): name
-		case let .videoDevice(id): id
+		case let .videoDevice(id, _): id
 		case let .audioDevice(id): id
 		}
 	}
 
-	var deviceID: String? {
+	var videoDeviceID: String? {
+		switch self {
+		case .ndi, .audioDevice:
+			return nil
+		case let .videoDevice(id, _):
+			return id
+		}
+	}
+
+	var audioDeviceID: String? {
 		switch self {
 		case .ndi:
 			return nil
-		case let .videoDevice(id), let .audioDevice(id):
+		case let .videoDevice(_, audioID):
+			return audioID
+		case let .audioDevice(id):
 			return id
 		}
+	}
+
+	var isAVDevice: Bool {
+		switch self {
+		case .ndi:
+			return false
+		case .videoDevice, .audioDevice:
+			return true
+		}
+	}
+
+	var hasVideo: Bool {
+		videoDeviceID != nil || !isAVDevice
+	}
+
+	var hasAudio: Bool {
+		audioDeviceID != nil || !isAVDevice
 	}
 }
 
@@ -112,7 +149,7 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 	/// Optional custom display name (nil uses the default source name)
 	public var customName: String
 
-	let defaultName: String
+	var defaultName: String
 
 	var videoEncodingConfig: VideoEncodingConfig
 	var audioEncodingConfig: AudioEncodingConfig
@@ -120,6 +157,10 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 
 	/// Format configuration for AV capture devices (ignored for NDI sources)
 	var avDeviceFormatConfig: AVDeviceFormatConfig
+
+	/// Distinguishes legacy video-device sources, which implicitly captured embedded
+	/// audio, from newly configured video-only sources.
+	private var avAudioSelectionConfigured: Bool
 
 	private enum CodingKeys: String, CodingKey {
 		case id
@@ -130,6 +171,7 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 		case audioEncodingConfig
 		case recordingOutputMode
 		case avDeviceFormatConfig
+		case avAudioSelectionConfigured
 	}
 
 	public init(
@@ -151,13 +193,33 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 		self.audioEncodingConfig = audioEncodingConfig
 		self.recordingOutputMode = recordingOutputMode
 		self.avDeviceFormatConfig = avDeviceFormatConfig
+		self.avAudioSelectionConfigured = true
 	}
 
 	public init(from decoder: any Decoder) throws {
 		let container = try decoder.container(keyedBy: CodingKeys.self)
 
 		self.id = try container.decode(UUID.self, forKey: .id)
-		self.connectionType = try container.decode(ConnectionID.self, forKey: .connectionType)
+		let decodedConnectionType = try container.decode(ConnectionID.self, forKey: .connectionType)
+		let audioSelectionConfigured = try container.decodeIfPresent(
+			Bool.self,
+			forKey: .avAudioSelectionConfigured,
+		) ?? false
+		let deviceHasAudio: AVDeviceAudioCapabilityResolver
+		if let resolver = decoder.userInfo[.avDeviceAudioCapabilityResolver] as? AVDeviceAudioCapabilityResolver {
+			deviceHasAudio = resolver
+		} else {
+			deviceHasAudio = { id in
+				AVCaptureDevice(uniqueID: id)?.hasMediaType(.audio)
+			}
+		}
+		let migratedConnection = Self.migrateLegacyAVAudioSelection(
+			connectionType: decodedConnectionType,
+			audioSelectionConfigured: audioSelectionConfigured,
+			deviceHasAudio: deviceHasAudio,
+		)
+		self.connectionType = migratedConnection.connectionType
+		self.avAudioSelectionConfigured = migratedConnection.audioSelectionConfigured
 		self.customName = try container.decode(String.self, forKey: .customName)
 		self.defaultName = try container.decode(String.self, forKey: .defaultName)
 		self.videoEncodingConfig = try container.decodeIfPresent(VideoEncodingConfig.self, forKey: .videoEncodingConfig) ?? .init()
@@ -172,13 +234,69 @@ public struct Source: Codable, Identifiable, Hashable, Sendable {
 	}
 
 	/// Creates a video device source configuration
-	public static func videoDevice(_ device: AVCaptureDevice, customName: String = "") -> Source {
-		Source(connectionType: .videoDevice(id: device.uniqueID), customName: customName, defaultName: device.localizedName)
+	public static func videoDevice(
+		_ device: AVCaptureDevice,
+		audioDevice: AVCaptureDevice? = nil,
+		customName: String = "",
+	) -> Source {
+		Source(
+			connectionType: .videoDevice(
+				id: device.uniqueID,
+				audioID: audioDevice?.uniqueID,
+			),
+			customName: customName,
+			defaultName: device.localizedName,
+		)
 	}
 
 	/// Creates an audio device source configuration
 	public static func audioDevice(_ device: AVCaptureDevice, customName: String = "") -> Source {
 		Source(connectionType: .audioDevice(id: device.uniqueID), customName: customName, defaultName: device.localizedName)
+	}
+
+	mutating func updateAVDevices(videoID: String?, audioID: String?) {
+		guard videoID != nil || audioID != nil else { return }
+		avAudioSelectionConfigured = true
+
+		if let videoID {
+			connectionType = .videoDevice(id: videoID, audioID: audioID)
+		} else if let audioID {
+			connectionType = .audioDevice(id: audioID)
+		}
+
+		let preferredDeviceID = videoID ?? audioID
+		if let preferredDeviceID,
+		   let device = AVCaptureDevice(uniqueID: preferredDeviceID)
+		{
+			defaultName = device.localizedName
+		}
+
+		if !connectionType.hasVideo || !connectionType.hasAudio {
+			recordingOutputMode = .separateFiles
+		}
+	}
+
+	static func migrateLegacyAVAudioSelection(
+		connectionType: ConnectionID,
+		audioSelectionConfigured: Bool,
+		deviceHasAudio: AVDeviceAudioCapabilityResolver,
+	) -> (connectionType: ConnectionID, audioSelectionConfigured: Bool) {
+		guard
+			!audioSelectionConfigured,
+			case let .videoDevice(id, audioID) = connectionType,
+			audioID == nil
+		else {
+			return (connectionType, true)
+		}
+
+		guard let hasEmbeddedAudio = deviceHasAudio(id) else {
+			return (connectionType, false)
+		}
+
+		let migratedConnectionType: ConnectionID = hasEmbeddedAudio
+			? .videoDevice(id: id, audioID: id)
+			: connectionType
+		return (migratedConnectionType, true)
 	}
 
 	var name: String {

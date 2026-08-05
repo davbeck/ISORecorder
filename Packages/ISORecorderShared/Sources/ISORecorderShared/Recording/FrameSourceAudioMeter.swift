@@ -53,33 +53,42 @@ final class FrameSourceAudioMeter {
 
 	func start() async {
 		for await frame in source.frames() {
-			switch frame {
-			case .video:
-				break
-			case let .audio(audioFrame):
-				guard let sampleBuffer = audioFrame.sampleBuffer else { continue }
+			await process(frame)
+		}
+	}
 
-				async let _levels = computeChannelLevelsDB(from: sampleBuffer)
-				let levels = await _levels
+	/// Processes one frame and returns after any meter state update is complete.
+	///
+	/// Keeping this operation separate from stream iteration makes its completion
+	/// semantics explicit and allows callers that already own a frame to await the
+	/// corresponding level update.
+	func process(_ frame: Frame) async {
+		switch frame {
+		case .video:
+			break
+		case let .audio(audioFrame):
+			guard let sampleBuffer = audioFrame.sampleBuffer else { return }
 
-				self.lastUpdateTime = date.now
+			async let _levels = computeChannelLevelsDB(from: sampleBuffer)
+			let levels = await _levels
 
-				for (index, level) in levels.indexed() {
-					var history: [(time: CMTime, level: Float)]
-					if self._channelLevelsDB.indices.contains(index) {
-						history = self._channelLevelsDB[index]
-					} else {
-						history = []
-						self._channelLevelsDB.append([])
-					}
+			lastUpdateTime = date.now
 
-					history.append((sampleBuffer.presentationTimeStamp, level))
-					if let maxIndex = history.firstIndex(where: { (sampleBuffer.presentationTimeStamp - $0.time) <= peakHoldTimeframe }) {
-						history.removeSubrange(0 ..< maxIndex)
-					}
-
-					self._channelLevelsDB[index] = history
+			for (index, level) in levels.indexed() {
+				var history: [(time: CMTime, level: Float)]
+				if _channelLevelsDB.indices.contains(index) {
+					history = _channelLevelsDB[index]
+				} else {
+					history = []
+					_channelLevelsDB.append([])
 				}
+
+				history.append((sampleBuffer.presentationTimeStamp, level))
+				if let maxIndex = history.firstIndex(where: { (sampleBuffer.presentationTimeStamp - $0.time) <= peakHoldTimeframe }) {
+					history.removeSubrange(0 ..< maxIndex)
+				}
+
+				_channelLevelsDB[index] = history
 			}
 		}
 	}

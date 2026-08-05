@@ -31,9 +31,21 @@ struct AddSourceSheet: View {
 			Section("Cameras") {
 				ForEach(availableVideoDevices, id: \.uniqueID) { device in
 					Button {
-						onAdd(.videoDevice(device))
+						onAdd(
+							.videoDevice(
+								device,
+								audioDevice: pairedAudioDevice(for: device),
+							),
+						)
 					} label: {
-						Text(device.localizedName)
+						VStack(alignment: .leading) {
+							Text(device.localizedName)
+							if let audioDevice = pairedAudioDevice(for: device) {
+								Text("Audio: \(audioDevice.localizedName)")
+									.font(.caption)
+									.foregroundStyle(.secondary)
+							}
+						}
 					}
 				}
 			}
@@ -72,22 +84,16 @@ struct AddSourceSheet: View {
 
 	private var availableVideoDevices: [AVCaptureDevice] {
 		videoDiscoverySession.devices.filter { device in
-			!configuration.sources.contains { source in
-				if case let .videoDevice(id) = source.connectionType {
-					return id == device.uniqueID
-				}
-				return false
+			!configuration.sources.contains {
+				$0.connectionType.videoDeviceID == device.uniqueID
 			}
 		}
 	}
 
 	private var availableAudioDevices: [AVCaptureDevice] {
 		audioDiscoverySession.devices.filter { device in
-			!configuration.sources.contains { source in
-				if case let .audioDevice(id) = source.connectionType {
-					return id == device.uniqueID
-				}
-				return false
+			!configuration.sources.contains {
+				$0.connectionType.audioDeviceID == device.uniqueID
 			}
 		}
 	}
@@ -101,5 +107,33 @@ struct AddSourceSheet: View {
 				return false
 			}
 		}
+	}
+
+	private func pairedAudioDevice(for videoDevice: AVCaptureDevice) -> AVCaptureDevice? {
+		let audioDeviceIsAvailable = !configuration.sources.contains {
+			$0.connectionType.audioDeviceID == videoDevice.uniqueID
+		}
+		if videoDevice.hasMediaType(.audio), audioDeviceIsAvailable {
+			return videoDevice
+		}
+
+		if let sameDevice = availableAudioDevices.first(where: { $0.uniqueID == videoDevice.uniqueID }) {
+			return sameDevice
+		}
+
+		let videoDevices = availableVideoDevices
+		let audioDevices = availableAudioDevices
+		guard
+			let videoIndex = videoDevices.firstIndex(where: {
+				$0.uniqueID == videoDevice.uniqueID
+			}),
+			let matchIndex = AVDeviceNameMatcher.mutuallyUniqueBestMatchIndex(
+				forDeviceAt: videoIndex,
+				in: videoDevices.map(\.localizedName),
+				among: audioDevices.map(\.localizedName),
+			)
+		else { return nil }
+
+		return audioDevices[matchIndex]
 	}
 }

@@ -93,32 +93,68 @@ final class SourceDetailCoordinator {
 		}
 	}
 
-	/// Returns the AVCaptureDevice for video/audio device sources, nil for NDI
-	var captureDevice: AVCaptureDevice? {
-		guard let source = configuration.sources[id: id] else { return nil }
-		switch source.connectionType {
-		case .ndi:
-			return nil
-		case let .videoDevice(id), let .audioDevice(id):
-			return AVCaptureDevice(uniqueID: id)
+	var videoDeviceID: String? {
+		get {
+			source?.connectionType.videoDeviceID
+		}
+		set {
+			$configuration.withLock { configuration in
+				guard var source = configuration.sources[id: id] else { return }
+				source.updateAVDevices(
+					videoID: newValue,
+					audioID: source.connectionType.audioDeviceID,
+				)
+				configuration.sources[id: id] = source
+			}
 		}
 	}
 
-	/// Returns true if this source is a video device (not NDI or audio-only)
-	var isVideoDevice: Bool {
-		guard let source = configuration.sources[id: id] else { return false }
-		if case .videoDevice = source.connectionType {
-			return true
+	var audioDeviceID: String? {
+		get {
+			source?.connectionType.audioDeviceID
 		}
-		return false
+		set {
+			$configuration.withLock { configuration in
+				guard var source = configuration.sources[id: id] else { return }
+				source.updateAVDevices(
+					videoID: source.connectionType.videoDeviceID,
+					audioID: newValue,
+				)
+				configuration.sources[id: id] = source
+			}
+		}
+	}
+
+	var videoCaptureDevice: AVCaptureDevice? {
+		videoDeviceID.flatMap(AVCaptureDevice.init(uniqueID:))
+	}
+
+	var isAVDevice: Bool {
+		source?.connectionType.isAVDevice ?? false
+	}
+
+	var hasVideo: Bool {
+		source?.connectionType.hasVideo ?? false
+	}
+
+	var hasAudio: Bool {
+		source?.connectionType.hasAudio ?? false
 	}
 
 	var canCombineAudioAndVideo: Bool {
-		guard let source = configuration.sources[id: id] else { return false }
-		if case .ndi = source.connectionType {
-			return true
+		hasVideo && hasAudio
+	}
+
+	func canUseVideoDevice(_ device: AVCaptureDevice) -> Bool {
+		!configuration.sources.contains { source in
+			source.id != id && source.connectionType.videoDeviceID == device.uniqueID
 		}
-		return false
+	}
+
+	func canUseAudioDevice(_ device: AVCaptureDevice) -> Bool {
+		!configuration.sources.contains { source in
+			source.id != id && source.connectionType.audioDeviceID == device.uniqueID
+		}
 	}
 }
 
@@ -133,6 +169,21 @@ struct SourceDetailView: View {
 
 struct _SourceDetailView: View {
 	@State private var coordinator: SourceDetailCoordinator
+	@State private var videoDiscoverySession = AVCaptureDevice.DiscoverySession(
+		deviceTypes: [
+			.builtInWideAngleCamera,
+			.continuityCamera,
+			.deskViewCamera,
+			.external,
+		],
+		mediaType: .video,
+		position: .unspecified,
+	)
+	@State private var audioDiscoverySession = AVCaptureDevice.DiscoverySession(
+		deviceTypes: [.microphone],
+		mediaType: .audio,
+		position: .unspecified,
+	)
 
 	init(id: Source.ID) {
 		_coordinator = .init(initialValue: .init(id: id))
@@ -143,30 +194,78 @@ struct _SourceDetailView: View {
 			Form {
 				TextField("Name", text: $coordinator.customName, prompt: Text(coordinator.defaultName))
 
-				if coordinator.isVideoDevice {
-					Section("Capture") {
-						AVDeviceFormatPicker(
-							config: $coordinator.avDeviceFormatConfig,
-							device: coordinator.captureDevice,
-						)
+				if coordinator.hasVideo || coordinator.isAVDevice {
+					Section("Video") {
+						if coordinator.isAVDevice {
+							Picker("Device", selection: $coordinator.videoDeviceID) {
+								Text("None")
+									.tag(nil as String?)
+									.disabled(!coordinator.hasAudio)
+
+								if let videoDeviceID = coordinator.videoDeviceID,
+								   !availableVideoDevices.contains(where: { $0.uniqueID == videoDeviceID })
+								{
+									Text("Unavailable Video Device")
+										.tag(videoDeviceID as String?)
+								}
+
+								ForEach(availableVideoDevices, id: \.uniqueID) { device in
+									Text(device.localizedName)
+										.tag(device.uniqueID as String?)
+								}
+							}
+							.accessibilityLabel("Video Device")
+						}
+
+						if coordinator.hasVideo, coordinator.isAVDevice {
+							AVDeviceFormatPicker(
+								config: $coordinator.avDeviceFormatConfig,
+								device: coordinator.videoCaptureDevice,
+							)
+						}
+
+						if coordinator.hasVideo {
+							VideoCodecPicker(codec: $coordinator.videoCodec)
+
+							switch coordinator.videoCodec {
+							case .h264:
+								VideoCodecQualityPicker(quality: $coordinator.quality, losslessAvailable: false)
+							case .hevc, .hevcWithAlpha:
+								VideoCodecQualityPicker(quality: $coordinator.quality, losslessAvailable: true)
+							default:
+								EmptyView()
+							}
+						}
 					}
 				}
 
-				Section("Video") {
-					VideoCodecPicker(codec: $coordinator.videoCodec)
+				if coordinator.hasAudio || coordinator.isAVDevice {
+					Section("Audio") {
+						if coordinator.isAVDevice {
+							Picker("Device", selection: $coordinator.audioDeviceID) {
+								Text("None")
+									.tag(nil as String?)
+									.disabled(!coordinator.hasVideo)
 
-					switch coordinator.videoCodec {
-					case .h264:
-						VideoCodecQualityPicker(quality: $coordinator.quality, losslessAvailable: false)
-					case .hevc, .hevcWithAlpha:
-						VideoCodecQualityPicker(quality: $coordinator.quality, losslessAvailable: true)
-					default:
-						EmptyView()
+								if let audioDeviceID = coordinator.audioDeviceID,
+								   !availableAudioDevices.contains(where: { $0.uniqueID == audioDeviceID })
+								{
+									Text("Unavailable Audio Device")
+										.tag(audioDeviceID as String?)
+								}
+
+								ForEach(availableAudioDevices, id: \.uniqueID) { device in
+									Text(device.localizedName)
+										.tag(device.uniqueID as String?)
+								}
+							}
+							.accessibilityLabel("Audio Device")
+						}
+
+						if coordinator.hasAudio {
+							AudioCodecPicker(format: $coordinator.audioFormat)
+						}
 					}
-				}
-
-				Section("Audio") {
-					AudioCodecPicker(format: $coordinator.audioFormat)
 				}
 
 				if coordinator.canCombineAudioAndVideo {
@@ -206,6 +305,14 @@ struct _SourceDetailView: View {
 			}
 		}
 		.scrollClipDisabled()
+	}
+
+	private var availableVideoDevices: [AVCaptureDevice] {
+		videoDiscoverySession.devices.filter(coordinator.canUseVideoDevice)
+	}
+
+	private var availableAudioDevices: [AVCaptureDevice] {
+		audioDiscoverySession.devices.filter(coordinator.canUseAudioDevice)
 	}
 
 //	private var sourceTypeLabel: String {

@@ -47,8 +47,8 @@ struct SourceRow: View {
 		switch source.connectionType {
 		case .ndi:
 			return "NDI"
-		case .videoDevice:
-			return "Camera"
+		case let .videoDevice(_, audioID):
+			return audioID == nil ? "Camera" : "Camera + Audio"
 		case .audioDevice:
 			return "Audio"
 		}

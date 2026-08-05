@@ -6,7 +6,7 @@ struct AVDeviceFormatPicker: View {
 	var device: AVCaptureDevice?
 
 	var body: some View {
-		Picker("Format", selection: $config.mode) {
+		Picker("Quality", selection: $config.mode) {
 			Text("Highest Quality")
 				.tag(AVDeviceFormatConfig.Mode.highest)
 

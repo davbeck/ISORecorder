@@ -1,4 +1,5 @@
 // import AsyncAlgorithms
+import AudioToolbox
 import AVFoundation
 import CoreImage
 import Dependencies
@@ -237,6 +238,10 @@ public actor StreamSession {
 
 	private var pendingCombinedAudioFrames: [PendingAudioFrame] = []
 	private var pendingCombinedVideoFrames: [PendingVideoFrame] = []
+	// A device can advertise both tracks while temporarily delivering only one.
+	// Keep a short startup window without retaining sample buffers indefinitely.
+	private static let maximumPendingCombinedAudioFrames = 250
+	private static let maximumPendingCombinedVideoFrames = 8
 
 	func run() async {
 		defer {
@@ -311,6 +316,7 @@ public actor StreamSession {
 					} catch {
 						log.error(error)
 						audioWriterSession = nil
+						resetCombinedWriterAfterFailure()
 					}
 				case let .video(frame):
 					do {
@@ -365,6 +371,7 @@ public actor StreamSession {
 					} catch {
 						log.error(error)
 						videoWriterSession = nil
+						resetCombinedWriterAfterFailure()
 					}
 				}
 			}
@@ -393,7 +400,7 @@ public actor StreamSession {
 			combinedWriterSession = nil
 		}
 
-		pendingCombinedAudioFrames.append(frame)
+		enqueuePendingCombinedAudio(frame)
 		try await startCombinedWriterIfPossible()
 	}
 
@@ -418,8 +425,30 @@ public actor StreamSession {
 			combinedWriterSession = nil
 		}
 
-		pendingCombinedVideoFrames.append(frame)
+		enqueuePendingCombinedVideo(frame)
 		try await startCombinedWriterIfPossible()
+	}
+
+	private func enqueuePendingCombinedAudio(_ frame: PendingAudioFrame) {
+		pendingCombinedAudioFrames.append(frame)
+		let overflow = pendingCombinedAudioFrames.count - Self.maximumPendingCombinedAudioFrames
+		if overflow > 0 {
+			pendingCombinedAudioFrames.removeFirst(overflow)
+		}
+	}
+
+	private func enqueuePendingCombinedVideo(_ frame: PendingVideoFrame) {
+		pendingCombinedVideoFrames.append(frame)
+		let overflow = pendingCombinedVideoFrames.count - Self.maximumPendingCombinedVideoFrames
+		if overflow > 0 {
+			pendingCombinedVideoFrames.removeFirst(overflow)
+		}
+	}
+
+	private func resetCombinedWriterAfterFailure() {
+		combinedWriterSession = nil
+		pendingCombinedAudioFrames.removeAll()
+		pendingCombinedVideoFrames.removeAll()
 	}
 
 	private func startCombinedWriterIfPossible() async throws {
@@ -654,11 +683,13 @@ private func audioOutputSettings(
 	var outputSettings: [String: Any] = [:]
 
 	let outputNumberOfChannels: Int
+	let outputSampleRate: Double
 
 	switch encodingConfig.format {
 	case let .aac(bitrate: bitrate):
 		outputSettings[AVFormatIDKey] = kAudioFormatMPEG4AAC
 		outputSettings[AVEncoderBitRateKey] = bitrate
+		outputSampleRate = closestAACEncodeSampleRate(to: Double(sampleRate))
 
 		// if this is greater than 2 we must add AVChannelLayoutKey
 		outputNumberOfChannels = min(numberOfChannels, 2) // limit to stereo
@@ -668,6 +699,7 @@ private func audioOutputSettings(
 		outputSettings[AVLinearPCMIsBigEndianKey] = false
 		outputSettings[AVLinearPCMIsFloatKey] = false
 		outputSettings[AVLinearPCMIsNonInterleaved] = false
+		outputSampleRate = Double(sampleRate)
 
 		outputNumberOfChannels = numberOfChannels
 
@@ -682,11 +714,65 @@ private func audioOutputSettings(
 		}
 	}
 
-	outputSettings[AVSampleRateKey] = sampleRate
+	outputSettings[AVSampleRateKey] = outputSampleRate
 	outputSettings[AVNumberOfChannelsKey] = outputNumberOfChannels
 
 	return outputSettings
 }
+
+private func closestAACEncodeSampleRate(to sampleRate: Double) -> Double {
+	guard sampleRate > 0 else { return 48_000 }
+
+	let supportedRanges = aacEncodeSampleRateRanges
+	guard !supportedRanges.isEmpty else {
+		return min(sampleRate, 48_000)
+	}
+
+	return supportedRanges
+		.map { range in
+			min(max(sampleRate, range.mMinimum), range.mMaximum)
+		}
+		.min { lhs, rhs in
+			let lhsDistance = abs(lhs - sampleRate)
+			let rhsDistance = abs(rhs - sampleRate)
+			if lhsDistance != rhsDistance {
+				return lhsDistance < rhsDistance
+			}
+			return lhs < rhs
+		} ?? min(sampleRate, 48_000)
+}
+
+private let aacEncodeSampleRateRanges: [AudioValueRange] = {
+	var formatID = kAudioFormatMPEG4AAC
+	var propertySize: UInt32 = 0
+	guard AudioFormatGetPropertyInfo(
+		kAudioFormatProperty_AvailableEncodeSampleRates,
+		UInt32(MemoryLayout.size(ofValue: formatID)),
+		&formatID,
+		&propertySize,
+	) == noErr else {
+		return []
+	}
+
+	var ranges = [AudioValueRange](
+		repeating: .init(),
+		count: Int(propertySize) / MemoryLayout<AudioValueRange>.size,
+	)
+	guard
+		!ranges.isEmpty,
+		AudioFormatGetProperty(
+			kAudioFormatProperty_AvailableEncodeSampleRates,
+			UInt32(MemoryLayout.size(ofValue: formatID)),
+			&formatID,
+			&propertySize,
+			&ranges,
+		) == noErr
+	else {
+		return []
+	}
+
+	return ranges
+}()
 
 private func defaultBitrate(for size: CGSize) -> Int {
 	if size.width * size.height > 1920 * 1080 {

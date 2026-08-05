@@ -22,7 +22,8 @@ public protocol RecordingManagerProtocol: Sendable {
 
 	var sources: [SourceManager] { get }
 
-	func update(source: Source)
+	@discardableResult
+	func update(source: Source) -> Task<Void, Never>?
 
 	func chop()
 }
@@ -195,19 +196,21 @@ final class RecordingManager: RecordingManagerProtocol {
 		return sources
 	}
 
-	func update(source: Source) {
-		guard let frameSource = connections[source.connectionType] else { return }
-		updateFormatIfNeeded(for: source, frameSource: frameSource)
+	@discardableResult
+	func update(source: Source) -> Task<Void, Never>? {
+		guard let frameSource = connections[source.connectionType] else { return nil }
+		return updateFormatIfNeeded(for: source, frameSource: frameSource)
 	}
 
-	private func updateFormatIfNeeded(for source: Source, frameSource: any FrameSource) {
+	@discardableResult
+	private func updateFormatIfNeeded(for source: Source, frameSource: any FrameSource) -> Task<Void, Never>? {
 		guard
 			case .videoDevice = source.connectionType,
 			connectionFormatConfigs[source.connectionType] != source.avDeviceFormatConfig
-		else { return }
+		else { return nil }
 
 		connectionFormatConfigs[source.connectionType] = source.avDeviceFormatConfig
-		Task {
+		return Task {
 			await frameSource.update(formatConfig: source.avDeviceFormatConfig)
 		}
 	}
@@ -313,7 +316,7 @@ final class RecordingManager: RecordingManagerProtocol {
 final class RecordingManagerMock: RecordingManagerProtocol {
 	func start() async {}
 
-	func update(source: Source) {}
+	func update(source: Source) -> Task<Void, Never>? { nil }
 
 	var isActive: Bool = false
 

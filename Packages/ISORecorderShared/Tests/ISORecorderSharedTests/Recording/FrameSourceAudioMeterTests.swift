@@ -9,13 +9,15 @@ import Testing
 struct FrameSourceAudioMeterTests {
 	let now = LockIsolated(Date(timeIntervalSinceReferenceDate: 0))
 
-	/// Helper that starts the meter and waits for it to begin listening
-	private func startMeter(_ meter: FrameSourceAudioMeter) async throws -> Task<Void, Never> {
+	/// Starts the meter and returns only after the mock source has registered its subscriber.
+	private func startMeter(
+		_ meter: FrameSourceAudioMeter,
+		source: MockFrameSource,
+	) async -> Task<Void, Never> {
 		let task = Task {
 			await meter.start()
 		}
-		// Give the task time to start iterating on the AsyncStream
-		await Task.yield()
+		await source.waitForSubscriber()
 		return task
 	}
 
@@ -42,7 +44,7 @@ struct FrameSourceAudioMeterTests {
 			let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 			let meter = FrameSourceAudioMeter(source: mockSource)
 
-			let task = try await startMeter(meter)
+			let task = await startMeter(meter, source: mockSource)
 			defer { task.cancel() }
 
 			// Send an audio frame with a 440Hz sine wave at amplitude 0.5
@@ -53,9 +55,8 @@ struct FrameSourceAudioMeterTests {
 				numberOfChannels: 2,
 			)
 			mockSource.send(.audio(audioFrame))
-
-			// Give time for the frame to be processed
-			await Task.megaYield()
+			mockSource.finish()
+			await task.value
 
 			#expect(meter.channelLevelsDB.count == 2)
 			#expect(meter.peakLevelsDB.count == 2)
@@ -78,14 +79,9 @@ struct FrameSourceAudioMeterTests {
 			let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
 			let meter = FrameSourceAudioMeter(source: mockSource)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			// Send only video frames
 			let videoFrame = TestVideoFrame(presentationTime: CMTime(value: 1, timescale: 30))
-			mockSource.send(.video(videoFrame))
-
-			await Task.megaYield()
+			await meter.process(.video(videoFrame))
 
 			// Should still be empty since only video frames were sent
 			#expect(meter.channelLevelsDB.isEmpty)
@@ -106,17 +102,12 @@ struct FrameSourceAudioMeterTests {
 				peakHoldTimeframe: CMTime(seconds: 2, preferredTimescale: 48000),
 			)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			// Send a frame
 			let loudFrame = TestAudioFrame(
 				presentationTime: CMTime(value: 48000, timescale: 48000), // 1 second
 				numberOfChannels: 2,
 			)
-			mockSource.send(.audio(loudFrame))
-
-			await Task.megaYield()
+			await meter.process(.audio(loudFrame))
 
 			let peakAfterLoud = meter.peakLevelsDB.first.flatMap(\.self) ?? -100
 
@@ -125,9 +116,7 @@ struct FrameSourceAudioMeterTests {
 				presentationTime: CMTime(value: 96000, timescale: 48000), // 2 seconds
 				numberOfChannels: 2,
 			)
-			mockSource.send(.audio(quieterFrame))
-
-			await Task.megaYield()
+			await meter.process(.audio(quieterFrame))
 
 			// Peak should still be the same or close since both have same amplitude
 			let peakAfterQuiet = meter.peakLevelsDB.first.flatMap(\.self) ?? -100
@@ -146,26 +135,19 @@ struct FrameSourceAudioMeterTests {
 				peakHoldTimeframe: CMTime(seconds: 1, preferredTimescale: 48000),
 			)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			// Send first frame at time 0
 			let frame1 = TestAudioFrame(
 				presentationTime: CMTime(value: 0, timescale: 48000),
 				numberOfChannels: 1,
 			)
-			mockSource.send(.audio(frame1))
-
-			await Task.megaYield()
+			await meter.process(.audio(frame1))
 
 			// Send second frame at time 2 seconds (beyond the 1 second peak hold)
 			let frame2 = TestAudioFrame(
 				presentationTime: CMTime(seconds: 2, preferredTimescale: 48000),
 				numberOfChannels: 1,
 			)
-			mockSource.send(.audio(frame2))
-
-			await Task.megaYield()
+			await meter.process(.audio(frame2))
 
 			// The first frame should be removed from history
 			// since it's outside the peak hold timeframe relative to the latest frame
@@ -183,16 +165,11 @@ struct FrameSourceAudioMeterTests {
 			let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 			let meter = FrameSourceAudioMeter(source: mockSource)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			let stereoFrame = TestAudioFrame(
 				presentationTime: CMTime(value: 1, timescale: 48000),
 				numberOfChannels: 2,
 			)
-			mockSource.send(.audio(stereoFrame))
-
-			await Task.megaYield()
+			await meter.process(.audio(stereoFrame))
 
 			#expect(meter.channelLevelsDB.count == 2)
 			#expect(meter.peakLevelsDB.count == 2)
@@ -207,16 +184,11 @@ struct FrameSourceAudioMeterTests {
 			let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 			let meter = FrameSourceAudioMeter(source: mockSource)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			let monoFrame = TestAudioFrame(
 				presentationTime: CMTime(value: 1, timescale: 48000),
 				numberOfChannels: 1,
 			)
-			mockSource.send(.audio(monoFrame))
-
-			await Task.megaYield()
+			await meter.process(.audio(monoFrame))
 
 			#expect(meter.channelLevelsDB.count == 1)
 			#expect(meter.peakLevelsDB.count == 1)
@@ -231,16 +203,11 @@ struct FrameSourceAudioMeterTests {
 			let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 			let meter = FrameSourceAudioMeter(source: mockSource)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			let multiChannelFrame = TestAudioFrame(
 				presentationTime: CMTime(value: 1, timescale: 48000),
 				numberOfChannels: 6, // 5.1 surround
 			)
-			mockSource.send(.audio(multiChannelFrame))
-
-			await Task.megaYield()
+			await meter.process(.audio(multiChannelFrame))
 
 			#expect(meter.channelLevelsDB.count == 6)
 			#expect(meter.peakLevelsDB.count == 6)
@@ -257,19 +224,14 @@ struct FrameSourceAudioMeterTests {
 			let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 			let meter = FrameSourceAudioMeter(source: mockSource)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			// Send multiple frames
 			for i in 0 ..< 10 {
 				let frame = TestAudioFrame(
 					presentationTime: CMTime(value: CMTimeValue(i * 960), timescale: 48000),
 					numberOfChannels: 2,
 				)
-				mockSource.send(.audio(frame))
+				await meter.process(.audio(frame))
 			}
-
-			await Task.megaYield()
 
 			// Should have levels for 2 channels
 			#expect(meter.channelLevelsDB.count == 2)
@@ -292,17 +254,12 @@ struct FrameSourceAudioMeterTests {
 			let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 			let meter = FrameSourceAudioMeter(source: mockSource)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			// TestAudioFrame creates a sine wave with amplitude 0.5 (around -9 dBFS)
 			let frame = TestAudioFrame(
 				presentationTime: CMTime(value: 1, timescale: 48000),
 				numberOfChannels: 2,
 			)
-			mockSource.send(.audio(frame))
-
-			await Task.megaYield()
+			await meter.process(.audio(frame))
 
 			// Levels should be below 0 dBFS (we're using 0.5 amplitude, so around -9 dB)
 			for level in meter.channelLevelsDB {
@@ -328,16 +285,18 @@ struct FrameSourceAudioMeterTests {
 	}
 
 	@Test
-	func previewSetsCorrectLevels() {
-		withDependencies {
+	func previewSetsCorrectLevels() throws {
+		try withDependencies {
 			$0.date = DateGenerator { now.value }
 		} operation: {
 			let meter = FrameSourceAudioMeter.preview(level: -13, maxHold: -4, channels: 2)
+			let firstChannelLevel = try #require(meter.channelLevelsDB.first)
+			let firstChannelPeak = try #require(meter.peakLevelsDB.first)
 
 			// First channel should have level -13
-			#expect(meter.channelLevelsDB[0] == -13)
+			#expect(firstChannelLevel == -13)
 			// First channel peak should be -4
-			#expect(meter.peakLevelsDB[0] == -4)
+			#expect(firstChannelPeak == -4)
 		}
 	}
 
@@ -351,17 +310,12 @@ struct FrameSourceAudioMeterTests {
 			let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 			let meter = FrameSourceAudioMeter(source: mockSource)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			// First send mono
 			let monoFrame = TestAudioFrame(
 				presentationTime: CMTime(value: 1, timescale: 48000),
 				numberOfChannels: 1,
 			)
-			mockSource.send(.audio(monoFrame))
-
-			await Task.megaYield()
+			await meter.process(.audio(monoFrame))
 			#expect(meter.channelLevelsDB.count == 1)
 
 			// Then send stereo - should expand to 2 channels
@@ -369,9 +323,7 @@ struct FrameSourceAudioMeterTests {
 				presentationTime: CMTime(value: 2, timescale: 48000),
 				numberOfChannels: 2,
 			)
-			mockSource.send(.audio(stereoFrame))
-
-			await Task.megaYield()
+			await meter.process(.audio(stereoFrame))
 			#expect(meter.channelLevelsDB.count == 2)
 		}
 	}
@@ -413,31 +365,34 @@ struct FrameSourceAudioMeterTests {
 				peakHoldTimeframe: CMTime(seconds: 2, preferredTimescale: 1),
 			)
 
-			let task = try await startMeter(meter)
-			defer { task.cancel() }
-
 			// Send a frame
 			let frame = TestAudioFrame(
 				presentationTime: CMTime(value: 1, timescale: 48000),
 				numberOfChannels: 2,
 			)
-			mockSource.send(.audio(frame))
-
-			await Task.megaYield()
+			await meter.process(.audio(frame))
 
 			// Levels should be present
-			#expect(meter.channelLevelsDB.count == 2)
-			#expect(meter.channelLevelsDB[0] != nil)
-			#expect(meter.peakLevelsDB[0] != nil)
+			let currentLevels = meter.channelLevelsDB
+			let peakLevels = meter.peakLevelsDB
+			#expect(currentLevels.count == 2)
+			let firstCurrentLevel = try #require(currentLevels.first)
+			let firstPeakLevel = try #require(peakLevels.first)
+			#expect(firstCurrentLevel != nil)
+			#expect(firstPeakLevel != nil)
 
 			// Wait longer than the peak hold timeframe without sending new frames
 			// (simulating source disconnect)
 			now.withValue { $0 += 3 }
 
 			// Levels should now be nil (stale) since no frames received
-			#expect(meter.channelLevelsDB.count == 2)
-			#expect(meter.channelLevelsDB[0] == nil, "Current level should be nil after source disconnect")
-			#expect(meter.peakLevelsDB[0] == nil, "Peak level should be nil after source disconnect")
+			let staleCurrentLevels = meter.channelLevelsDB
+			let stalePeakLevels = meter.peakLevelsDB
+			#expect(staleCurrentLevels.count == 2)
+			let firstStaleCurrentLevel = try #require(staleCurrentLevels.first)
+			let firstStalePeakLevel = try #require(stalePeakLevels.first)
+			#expect(firstStaleCurrentLevel == nil, "Current level should be nil after source disconnect")
+			#expect(firstStalePeakLevel == nil, "Peak level should be nil after source disconnect")
 		}
 	}
 }

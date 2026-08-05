@@ -69,8 +69,28 @@ struct StreamSessionTests {
 	}
 
 	@Test
+	func aacResamplesUnsupportedHighSampleRate() async throws {
+		try await testAudioFormat(
+			.aac(bitrate: 128_000),
+			expectedCodecName: "aac",
+			inputSampleRate: 96_000,
+			expectedOutputSampleRate: 48_000,
+		)
+	}
+
+	@Test
 	func pcmAudioFormat() async throws {
 		try await testAudioFormat(.pcm, expectedCodecName: "pcm_s24le")
+	}
+
+	@Test
+	func pcmPreservesHighSampleRate() async throws {
+		try await testAudioFormat(
+			.pcm,
+			expectedCodecName: "pcm_s24le",
+			inputSampleRate: 96_000,
+			expectedOutputSampleRate: 96_000,
+		)
 	}
 
 	// MARK: - Integration Tests
@@ -129,7 +149,7 @@ struct StreamSessionTests {
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
 			let session = StreamSession(
-				connectionID: .ndi(name: "Test"),
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
@@ -187,8 +207,10 @@ struct StreamSessionTests {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
+			let inputSampleRate = 96_000
+			let samplesPerFrame = inputSampleRate / 50
 			let session = StreamSession(
-				connectionID: .ndi(name: "Test"),
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
 				frameSource: mockSource,
 				activeItem: "TestItem",
 				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
@@ -201,8 +223,14 @@ struct StreamSessionTests {
 			// Audio intentionally arrives before video so the combined writer has to hold
 			// boundary samples until both asset-writer inputs can be configured.
 			for i in 0 ..< 30 {
-				let audioTime = CMTime(value: CMTimeValue(48000 + i * 960), timescale: 48000)
-				mockSource.send(.audio(TestAudioFrame(presentationTime: audioTime)))
+				let audioTime = CMTime(
+					value: CMTimeValue(inputSampleRate + i * samplesPerFrame),
+					timescale: CMTimeScale(inputSampleRate),
+				)
+				mockSource.send(.audio(TestAudioFrame(
+					presentationTime: audioTime,
+					sampleRate: inputSampleRate,
+				)))
 
 				let videoTime = CMTime(value: CMTimeValue(30 + i), timescale: 30)
 				mockSource.send(.video(TestVideoFrame(presentationTime: videoTime)))
@@ -213,7 +241,12 @@ struct StreamSessionTests {
 				.first(where: { $0 >= CMTime(value: 59, timescale: 30) })
 			_ = await session.infoPublisher
 				.compactMap { $0.audioInfo?.lastTime }
-				.first(where: { $0 >= CMTime(value: 75840, timescale: 48000) })
+				.first(where: {
+					$0 >= CMTime(
+						value: CMTimeValue(inputSampleRate + 29 * samplesPerFrame),
+						timescale: CMTimeScale(inputSampleRate),
+					)
+				})
 
 			await session.stop()
 		}
@@ -226,8 +259,77 @@ struct StreamSessionTests {
 		let validator = FFprobeValidator()
 		let result = try await validator.probe(#require(movFiles.first))
 		#expect(result.streams.contains { $0.codecType == "video" && $0.codecName == "h264" })
-		#expect(result.streams.contains { $0.codecType == "audio" && $0.codecName == "aac" })
+		#expect(result.streams.contains {
+			$0.codecType == "audio" && $0.codecName == "aac" && $0.sampleRate == 48_000
+		})
 		#expect(try await validator.validateIntegrity(#require(movFiles.first)))
+	}
+
+	@Test
+	func combinedRecordingDropsPendingFramesAfterWriterFailure() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+		let recordingDirectory = localTempDir.appendingPathComponent("blocked")
+		#expect(FileManager.default.createFile(atPath: recordingDirectory.path, contents: Data()))
+
+		let writerAttempted = Mutex(false)
+		try await withDependencies {
+			$0.date = DateGenerator {
+				writerAttempted.withLock { $0 = true }
+				return Date(timeIntervalSince1970: 1_000_000)
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(format: .aac(bitrate: 128_000)),
+				recordingOutputMode: .combinedAudioVideo,
+				recordingDirectory: recordingDirectory,
+			)
+
+			await session.start()
+			mockSource.send(.audio(TestAudioFrame(
+				presentationTime: CMTime(value: 48_000, timescale: 48_000),
+			)))
+			mockSource.send(.video(TestVideoFrame(
+				presentationTime: CMTime(value: 30, timescale: 30),
+			)))
+
+			while !writerAttempted.withLock({ $0 }) {
+				await Task.yield()
+			}
+			await Task.megaYield()
+
+			try FileManager.default.removeItem(at: recordingDirectory)
+			try FileManager.default.createDirectory(
+				at: recordingDirectory,
+				withIntermediateDirectories: true,
+			)
+
+			for i in 0 ..< 30 {
+				let audioTime = CMTime(value: CMTimeValue(480_000 + i * 960), timescale: 48_000)
+				mockSource.send(.audio(TestAudioFrame(presentationTime: audioTime)))
+
+				let videoTime = CMTime(value: CMTimeValue(300 + i), timescale: 30)
+				mockSource.send(.video(TestVideoFrame(presentationTime: videoTime)))
+			}
+
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 329, timescale: 30) })
+
+			await session.stop()
+		}
+
+		let movFile = try findOutputFile(in: recordingDirectory, extension: "mov")
+		let result = try await FFprobeValidator().probe(movFile)
+		let videoFrameCount = result.streams.first { $0.codecType == "video" }?.frameCount
+		#expect(videoFrameCount == 30)
+		#expect(try await FFprobeValidator().validateIntegrity(movFile))
 	}
 
 	@Test
@@ -727,7 +829,12 @@ struct StreamSessionTests {
 		#expect(try await FFprobeValidator().validateIntegrity(movFile))
 	}
 
-	private func testAudioFormat(_ format: AudioEncodingConfig.Format, expectedCodecName: String) async throws {
+	private func testAudioFormat(
+		_ format: AudioEncodingConfig.Format,
+		expectedCodecName: String,
+		inputSampleRate: Int = 48_000,
+		expectedOutputSampleRate: Int = 48_000,
+	) async throws {
 		let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
@@ -748,16 +855,29 @@ struct StreamSessionTests {
 
 			await session.start()
 
-			// Send audio frames starting at 1 second (48000 samples = 1s at 48kHz)
+			let samplesPerFrame = inputSampleRate / 50
+
+			// Send 20 ms audio frames starting at one second.
 			for i in 0 ..< 50 {
-				let time = CMTime(value: CMTimeValue(48000 + i * 960), timescale: 48000)
-				mockSource.send(.audio(TestAudioFrame(presentationTime: time)))
+				let time = CMTime(
+					value: CMTimeValue(inputSampleRate + i * samplesPerFrame),
+					timescale: CMTimeScale(inputSampleRate),
+				)
+				mockSource.send(.audio(TestAudioFrame(
+					presentationTime: time,
+					sampleRate: inputSampleRate,
+				)))
 			}
 
 			// Wait for encoding to complete
 			_ = await session.infoPublisher
 				.compactMap { $0.audioInfo?.lastTime }
-				.first(where: { $0 >= CMTime(value: 95040, timescale: 48000) })
+				.first(where: {
+					$0 >= CMTime(
+						value: CMTimeValue(inputSampleRate + 49 * samplesPerFrame),
+						timescale: CMTimeScale(inputSampleRate),
+					)
+				})
 
 			await session.stop()
 		}
@@ -774,6 +894,7 @@ struct StreamSessionTests {
 		let result = try await FFprobeValidator().probe(audioFile)
 
 		#expect(result.streams.first?.codecName == expectedCodecName)
+		#expect(result.streams.first?.sampleRate == expectedOutputSampleRate)
 		#expect(try await FFprobeValidator().validateIntegrity(audioFile))
 	}
 
