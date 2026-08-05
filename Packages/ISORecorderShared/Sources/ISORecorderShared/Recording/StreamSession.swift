@@ -353,6 +353,7 @@ public actor StreamSession {
 								startTime: presentationTime,
 								name: activeItem,
 								size: frame.resolution,
+								expectedFrameRate: frameRate(for: frame.duration),
 								encodingConfig: videoEncodingConfig,
 								recordingDirectory: recordingDirectory,
 							)
@@ -462,6 +463,7 @@ public actor StreamSession {
 			startTime: startTime,
 			name: activeItem,
 			size: firstVideoFrame.size,
+			expectedFrameRate: frameRate(for: firstVideoFrame.presentationEndTime - firstVideoFrame.presentationTime),
 			videoEncodingConfig: videoEncodingConfig,
 			sampleRate: firstAudioFrame.sampleRate,
 			numberOfChannels: firstAudioFrame.numberOfChannels,
@@ -509,6 +511,12 @@ public actor StreamSession {
 		log.debug("audio frame non-increasing, skipping (pts: \(frame.presentationTime.seconds), previous pts: \(lastAppendedAudioPresentationTime.seconds), previous end: \(lastAudioTime.seconds))")
 		return true
 	}
+}
+
+private func frameRate(for frameDuration: CMTime) -> Double? {
+	let seconds = frameDuration.seconds
+	guard seconds.isFinite, seconds > 0 else { return nil }
+	return 1 / seconds
 }
 
 private struct PendingAudioFrame {
@@ -782,15 +790,24 @@ private func defaultBitrate(for size: CGSize) -> Int {
 	}
 }
 
-private func videoOutputSettings(
+func videoOutputSettings(
 	size: CGSize,
+	expectedFrameRate: Double?,
 	encodingConfig: VideoEncodingConfig,
 ) -> [String: Any] {
 	let codec = encodingConfig.codec
 
-	var videoCompressionProperties: [CFString: Any] = [:]
+	var videoCompressionProperties: [CFString: Any] = [
+		kVTCompressionPropertyKey_RealTime: true,
+	]
+	if let expectedFrameRate {
+		videoCompressionProperties[kVTCompressionPropertyKey_ExpectedFrameRate] = expectedFrameRate
+	}
 
 	if !codec.isProRes {
+		videoCompressionProperties[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality] = true
+		videoCompressionProperties[kVTCompressionPropertyKey_AllowFrameReordering] = false
+
 		switch encodingConfig.quality {
 		case .constantLow:
 			videoCompressionProperties[kVTCompressionPropertyKey_Quality] = 0.25
@@ -838,6 +855,7 @@ final class VideoWriterSession: WriterSession {
 		startTime: CMTime,
 		name: String,
 		size: CGSize,
+		expectedFrameRate: Double?,
 		encodingConfig: VideoEncodingConfig,
 		recordingDirectory: URL,
 	) throws {
@@ -845,7 +863,11 @@ final class VideoWriterSession: WriterSession {
 
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
-			outputSettings: videoOutputSettings(size: size, encodingConfig: encodingConfig),
+			outputSettings: videoOutputSettings(
+				size: size,
+				expectedFrameRate: expectedFrameRate,
+				encodingConfig: encodingConfig,
+			),
 		)
 
 		try super.init(startTime: startTime, name: name, type: .mov, recordingDirectory: recordingDirectory)
@@ -887,6 +909,7 @@ final class CombinedWriterSession: WriterSession {
 		startTime: CMTime,
 		name: String,
 		size: CGSize,
+		expectedFrameRate: Double?,
 		videoEncodingConfig: VideoEncodingConfig,
 		sampleRate: Int,
 		numberOfChannels: Int,
@@ -907,7 +930,11 @@ final class CombinedWriterSession: WriterSession {
 		)
 		videoInput = AVAssetWriterInput(
 			mediaType: .video,
-			outputSettings: videoOutputSettings(size: size, encodingConfig: videoEncodingConfig),
+			outputSettings: videoOutputSettings(
+				size: size,
+				expectedFrameRate: expectedFrameRate,
+				encodingConfig: videoEncodingConfig,
+			),
 		)
 
 		try super.init(startTime: startTime, name: name, type: .mov, recordingDirectory: recordingDirectory)

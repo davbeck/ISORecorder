@@ -103,6 +103,24 @@ struct SourceTests {
 		#expect(decoded.mode == original.mode)
 	}
 
+	@Test func avDeviceFormatConfigSelectsRequestedFrameRate() {
+		let config = AVDeviceFormatConfig(mode: .specific(width: 1920, height: 1080, frameRate: 30))
+
+		#expect(config.selectFrameRate(from: [1 ... 60]) == 30)
+	}
+
+	@Test func avDeviceFormatConfigClampsFrameRateToClosestSupportedRange() {
+		let config = AVDeviceFormatConfig(mode: .specific(width: 1920, height: 1080, frameRate: 30))
+
+		#expect(config.selectFrameRate(from: [24 ... 24, 60 ... 60]) == 24)
+	}
+
+	@Test func highestAVDeviceFormatConfigSelectsHighestFrameRate() {
+		let config = AVDeviceFormatConfig(mode: .highest)
+
+		#expect(config.selectFrameRate(from: [24 ... 30, 48 ... 60]) == 60)
+	}
+
 	@Test func avDeviceFormatConfigSelectsHighestResolution() {
 		let config = AVDeviceFormatConfig(mode: .highest)
 

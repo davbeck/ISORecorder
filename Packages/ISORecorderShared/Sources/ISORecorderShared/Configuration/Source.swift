@@ -136,6 +136,19 @@ public struct AVDeviceFormatConfig: Codable, Hashable, Sendable {
 			}
 		}
 	}
+
+	func selectFrameRate(from supportedRanges: [ClosedRange<Double>]) -> Double? {
+		guard !supportedRanges.isEmpty else { return nil }
+
+		switch mode {
+		case .highest:
+			return supportedRanges.map(\.upperBound).max()
+		case let .specific(_, _, requestedFrameRate):
+			return supportedRanges
+				.map { min(max(requestedFrameRate, $0.lowerBound), $0.upperBound) }
+				.min { abs($0 - requestedFrameRate) < abs($1 - requestedFrameRate) }
+		}
+	}
 }
 
 /// A configured recording source with optional custom naming

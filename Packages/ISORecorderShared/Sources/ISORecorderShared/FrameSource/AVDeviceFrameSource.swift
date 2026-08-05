@@ -162,10 +162,14 @@ actor AVDeviceFrameSource: FrameSource {
 		log.debug("AVDeviceFrameSource: Selecting format \(dimensions.width)x\(dimensions.height) (mode: \(formatConfig.mode))")
 		device.activeFormat = selectedFormat
 
-		if let maxFrameRateRange = selectedFormat.videoSupportedFrameRateRanges.max(by: { $0.maxFrameRate < $1.maxFrameRate }) {
-			device.activeVideoMinFrameDuration = maxFrameRateRange.minFrameDuration
-			device.activeVideoMaxFrameDuration = maxFrameRateRange.minFrameDuration
-			log.debug("AVDeviceFrameSource: Set frame rate to \(maxFrameRateRange.maxFrameRate) fps")
+		let supportedFrameRateRanges = selectedFormat.videoSupportedFrameRateRanges.map {
+			$0.minFrameRate ... $0.maxFrameRate
+		}
+		if let frameRate = formatConfig.selectFrameRate(from: supportedFrameRateRanges) {
+			let frameDuration = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
+			device.activeVideoMinFrameDuration = frameDuration
+			device.activeVideoMaxFrameDuration = frameDuration
+			log.debug("AVDeviceFrameSource: Set frame rate to \(frameRate) fps")
 		}
 
 		let finalDimensions = device.activeFormat.formatDescription.dimensions
