@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		110C32382DC9B17200F154D6 /* Sentry in Frameworks */ = {isa = PBXBuildFile; productRef = 110C32372DC9B17200F154D6 /* Sentry */; };
 		112856822CFB6CCC00D6E6BA /* SFSafeSymbols in Frameworks */ = {isa = PBXBuildFile; productRef = 112856812CFB6CCC00D6E6BA /* SFSafeSymbols */; };
+		112856A72CFBC33800D6E6BA /* libndi.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 112856A22CFBC1A300D6E6BA /* libndi.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		114668D32F0B4A2B00C44F8D /* ISORecorderShared in Frameworks */ = {isa = PBXBuildFile; productRef = 114668D22F0B4A2B00C44F8D /* ISORecorderShared */; };
 		116AC0C52D5EE7C3009BA5BE /* XMLCoder in Frameworks */ = {isa = PBXBuildFile; productRef = 116AC0C42D5EE7C3009BA5BE /* XMLCoder */; };
 		1170D4E92D5D8CD600A97C5F /* Sharing in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4E82D5D8CD600A97C5F /* Sharing */; };
@@ -40,6 +41,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
+				112856A72CFBC33800D6E6BA /* libndi.dylib in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
