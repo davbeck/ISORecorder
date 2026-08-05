@@ -13,7 +13,7 @@ struct SourcesView: View {
 		ScrollView {
 			LazyVGrid(
 				columns: [
-					GridItem(.adaptive(minimum: 350, maximum: 800), spacing: 20),
+					GridItem(.adaptive(minimum: 350, maximum: 800), spacing: 20, alignment: .top),
 				],
 				spacing: 20,
 			) {
