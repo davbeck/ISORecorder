@@ -15,6 +15,8 @@ struct ISORecorderApp: App {
 	@Feature(.remoteControlServer) private var remoteControlServerEnabled
 
 	init() {
+		CursorInactivityController.shared.start()
+
 		SentrySDK.start { options in
 			options.dsn = "https://556891b6c6d541e1e449cb3db6c66b6b@o4504271598583808.ingest.us.sentry.io/4509109948186624"
 //					options.debug = true // Enabled debug when first installing is always helpful
