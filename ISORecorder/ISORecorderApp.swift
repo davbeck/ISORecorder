@@ -43,6 +43,7 @@ struct ISORecorderApp: App {
 			ContentView()
 				.preferredColorScheme(.dark)
 				.windowFullScreenBehavior(.enabled)
+				.background(CursorInactivityView())
 		}
 		.defaultWindowPlacement { content, context in
 			WindowPlacement(.center, size: CGSize(width: 1024, height: 600))
