@@ -1,12 +1,41 @@
 import AppKit
 import Dependencies
+import SwiftUI
+
+struct CursorInactivityView: NSViewRepresentable {
+	func makeCoordinator() -> CursorInactivityController {
+		CursorInactivityController()
+	}
+
+	func makeNSView(context: Context) -> WindowTrackingView {
+		let view = WindowTrackingView()
+		view.windowDidChange = context.coordinator.track(window:)
+		return view
+	}
+
+	func updateNSView(_ nsView: WindowTrackingView, context: Context) {}
+
+	static func dismantleNSView(_ nsView: WindowTrackingView, coordinator: CursorInactivityController) {
+		coordinator.track(window: nil)
+	}
+}
+
+final class WindowTrackingView: NSView {
+	var windowDidChange: ((NSWindow?) -> Void)?
+
+	override func viewDidMoveToWindow() {
+		super.viewDidMoveToWindow()
+		windowDidChange?(window)
+	}
+
+	override func hitTest(_ point: NSPoint) -> NSView? {
+		nil
+	}
+}
 
 @MainActor
 final class CursorInactivityController: NSResponder {
-	static let shared = CursorInactivityController()
-
 	private static let inactivityDuration: Duration = .seconds(2)
-	private static let mainWindowIdentifier = NSUserInterfaceItemIdentifier("main")
 
 	@Dependency(\.continuousClock) private var clock
 
@@ -18,20 +47,27 @@ final class CursorInactivityController: NSResponder {
 	private var trackingArea: NSTrackingArea?
 	private weak var window: NSWindow?
 
-	func start() {
-		guard eventMonitor == nil else { return }
+	func track(window: NSWindow?) {
+		guard window !== self.window else { return }
+
+		stopTrackingWindow()
+		guard let window else { return }
+
+		self.window = window
+		previouslyAcceptedMouseMovedEvents = window.acceptsMouseMovedEvents
+		window.acceptsMouseMovedEvents = true
 
 		NotificationCenter.default.addObserver(
 			self,
 			selector: #selector(windowDidBecomeKey(_:)),
 			name: NSWindow.didBecomeKeyNotification,
-			object: nil,
+			object: window,
 		)
 		NotificationCenter.default.addObserver(
 			self,
 			selector: #selector(windowDidResignKey(_:)),
 			name: NSWindow.didResignKeyNotification,
-			object: nil,
+			object: window,
 		)
 		NotificationCenter.default.addObserver(
 			self,
@@ -51,22 +87,10 @@ final class CursorInactivityController: NSResponder {
 				.rightMouseDragged,
 			],
 		) { [weak self] event in
-			guard event.window?.identifier == Self.mainWindowIdentifier else { return event }
-			self?.track(window: event.window)
+			guard event.window === self?.window else { return event }
 			self?.restartHideTask()
 			return event
 		}
-	}
-
-	private func track(window: NSWindow?) {
-		guard window !== self.window else { return }
-
-		stopTrackingWindow()
-		guard let window else { return }
-
-		self.window = window
-		previouslyAcceptedMouseMovedEvents = window.acceptsMouseMovedEvents
-		window.acceptsMouseMovedEvents = true
 
 		guard let trackingView = window.contentView?.superview else { return }
 		self.trackingView = trackingView
@@ -83,12 +107,18 @@ final class CursorInactivityController: NSResponder {
 
 	private func stopTrackingWindow() {
 		cancelHideTask()
+		NotificationCenter.default.removeObserver(self)
+
+		if let eventMonitor {
+			NSEvent.removeMonitor(eventMonitor)
+		}
 		window?.acceptsMouseMovedEvents = previouslyAcceptedMouseMovedEvents
 
 		if let trackingArea {
 			trackingView?.removeTrackingArea(trackingArea)
 		}
 
+		eventMonitor = nil
 		trackingArea = nil
 		trackingView = nil
 		window = nil
@@ -107,17 +137,14 @@ final class CursorInactivityController: NSResponder {
 	}
 
 	@objc private func windowDidBecomeKey(_ notification: Notification) {
-		guard let window = notification.object as? NSWindow else { return }
-		guard window.identifier == Self.mainWindowIdentifier else { return }
-
-		track(window: window)
+		guard let window else { return }
 		guard window.frame.contains(NSEvent.mouseLocation) else { return }
 		restartHideTask()
 	}
 
 	@objc private func windowDidResignKey(_ notification: Notification) {
 		guard notification.object as? NSWindow === window else { return }
-		stopTrackingWindow()
+		cancelHideTask()
 	}
 
 	@objc private func applicationDidResignActive(_ notification: Notification) {
