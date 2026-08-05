@@ -162,11 +162,20 @@ actor AVDeviceFrameSource: FrameSource {
 		log.debug("AVDeviceFrameSource: Selecting format \(dimensions.width)x\(dimensions.height) (mode: \(formatConfig.mode))")
 		device.activeFormat = selectedFormat
 
-		let supportedFrameRateRanges = selectedFormat.videoSupportedFrameRateRanges.map {
+		let frameRateRanges = selectedFormat.videoSupportedFrameRateRanges
+		let supportedFrameRateRanges = frameRateRanges.map {
 			$0.minFrameRate ... $0.maxFrameRate
 		}
-		if let frameRate = formatConfig.selectFrameRate(from: supportedFrameRateRanges) {
-			let frameDuration = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
+		if let rangeIndex = formatConfig.selectFrameRateRangeIndex(from: supportedFrameRateRanges),
+		   let frameRate = formatConfig.selectFrameRate(from: supportedFrameRateRanges)
+		{
+			let range = frameRateRanges[rangeIndex]
+			let proposedFrameDuration = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
+			let frameDuration = clampedFrameDuration(
+				proposedFrameDuration,
+				minimum: range.minFrameDuration,
+				maximum: range.maxFrameDuration,
+			)
 			device.activeVideoMinFrameDuration = frameDuration
 			device.activeVideoMaxFrameDuration = frameDuration
 			log.debug("AVDeviceFrameSource: Set frame rate to \(frameRate) fps")
@@ -209,6 +218,16 @@ actor AVDeviceFrameSource: FrameSource {
 			}
 		}
 	}
+}
+
+func clampedFrameDuration(_ duration: CMTime, minimum: CMTime, maximum: CMTime) -> CMTime {
+	if CMTimeCompare(duration, minimum) < 0 {
+		return minimum
+	}
+	if CMTimeCompare(duration, maximum) > 0 {
+		return maximum
+	}
+	return duration
 }
 
 extension CMSampleBuffer: VideoFrame, AudioFrame {

@@ -138,15 +138,31 @@ public struct AVDeviceFormatConfig: Codable, Hashable, Sendable {
 	}
 
 	func selectFrameRate(from supportedRanges: [ClosedRange<Double>]) -> Double? {
+		guard let rangeIndex = selectFrameRateRangeIndex(from: supportedRanges) else { return nil }
+		let range = supportedRanges[rangeIndex]
+
+		switch mode {
+		case .highest:
+			return range.upperBound
+		case let .specific(_, _, requestedFrameRate):
+			return min(max(requestedFrameRate, range.lowerBound), range.upperBound)
+		}
+	}
+
+	func selectFrameRateRangeIndex(from supportedRanges: [ClosedRange<Double>]) -> Int? {
 		guard !supportedRanges.isEmpty else { return nil }
 
 		switch mode {
 		case .highest:
-			return supportedRanges.map(\.upperBound).max()
+			return supportedRanges.indices.max {
+				supportedRanges[$0].upperBound < supportedRanges[$1].upperBound
+			}
 		case let .specific(_, _, requestedFrameRate):
-			return supportedRanges
-				.map { min(max(requestedFrameRate, $0.lowerBound), $0.upperBound) }
-				.min { abs($0 - requestedFrameRate) < abs($1 - requestedFrameRate) }
+			return supportedRanges.indices.min {
+				let first = min(max(requestedFrameRate, supportedRanges[$0].lowerBound), supportedRanges[$0].upperBound)
+				let second = min(max(requestedFrameRate, supportedRanges[$1].lowerBound), supportedRanges[$1].upperBound)
+				return abs(first - requestedFrameRate) < abs(second - requestedFrameRate)
+			}
 		}
 	}
 }
