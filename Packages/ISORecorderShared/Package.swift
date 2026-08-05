@@ -18,6 +18,7 @@ let package = Package(
 		.package(url: "https://github.com/pointfreeco/swift-sharing.git", from: "2.8.1"),
 		.package(url: "https://github.com/helje5/NWHTTPProtocol.git", from: "0.1.0"),
 		.package(url: "https://github.com/apple/swift-algorithms.git", from: "1.2.1"),
+		.package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.19.4"),
 		.package(url: "https://github.com/swiftlang/swift-subprocess.git", from: "0.3.0"),
 		.package(url: "https://github.com/getsentry/sentry-cocoa.git", from: "8.50.0"),
 
@@ -53,8 +54,10 @@ let package = Package(
 			dependencies: [
 				"ISORecorderShared",
 				.product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+				.product(name: "SnapshotTesting", package: "swift-snapshot-testing"),
 				.product(name: "Subprocess", package: "swift-subprocess"),
 			],
+			exclude: ["Views/__Snapshots__"],
 		),
 	],
 )

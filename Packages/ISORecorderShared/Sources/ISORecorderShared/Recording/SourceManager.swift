@@ -2,7 +2,7 @@
 public struct SourceManager: Sendable {
 	var config: Source
 
-	var frameSource: any FrameSource
+	var frameSource: (any FrameSource)?
 
 	var recorder: StreamSession?
 
