@@ -53,7 +53,7 @@ actor AVDeviceFrameSource: FrameSource {
 			isConfiguring = true
 
 			var inputsByDeviceID: [String: AVCaptureDeviceInput] = [:]
-			for device in [videoDevice, audioDevice].compactMap({ $0 })
+			for device in [videoDevice, audioDevice].compactMap(\.self)
 				where inputsByDeviceID[device.uniqueID] == nil
 			{
 				let captureDeviceInput = try AVCaptureDeviceInput(device: device)

@@ -73,8 +73,8 @@ struct StreamSessionTests {
 		try await testAudioFormat(
 			.aac(bitrate: 128_000),
 			expectedCodecName: "aac",
-			inputSampleRate: 96_000,
-			expectedOutputSampleRate: 48_000,
+			inputSampleRate: 96000,
+			expectedOutputSampleRate: 48000,
 		)
 	}
 
@@ -88,8 +88,8 @@ struct StreamSessionTests {
 		try await testAudioFormat(
 			.pcm,
 			expectedCodecName: "pcm_s24le",
-			inputSampleRate: 96_000,
-			expectedOutputSampleRate: 96_000,
+			inputSampleRate: 96000,
+			expectedOutputSampleRate: 96000,
 		)
 	}
 
@@ -207,7 +207,7 @@ struct StreamSessionTests {
 			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let inputSampleRate = 96_000
+			let inputSampleRate = 96000
 			let samplesPerFrame = inputSampleRate / 50
 			let session = StreamSession(
 				connectionID: .videoDevice(id: "video", audioID: "audio"),
@@ -260,7 +260,7 @@ struct StreamSessionTests {
 		let result = try await validator.probe(#require(movFiles.first))
 		#expect(result.streams.contains { $0.codecType == "video" && $0.codecName == "h264" })
 		#expect(result.streams.contains {
-			$0.codecType == "audio" && $0.codecName == "aac" && $0.sampleRate == 48_000
+			$0.codecType == "audio" && $0.codecName == "aac" && $0.sampleRate == 48000
 		})
 		#expect(try await validator.validateIntegrity(#require(movFiles.first)))
 	}
@@ -293,7 +293,7 @@ struct StreamSessionTests {
 
 			await session.start()
 			mockSource.send(.audio(TestAudioFrame(
-				presentationTime: CMTime(value: 48_000, timescale: 48_000),
+				presentationTime: CMTime(value: 48000, timescale: 48000),
 			)))
 			mockSource.send(.video(TestVideoFrame(
 				presentationTime: CMTime(value: 30, timescale: 30),
@@ -311,7 +311,7 @@ struct StreamSessionTests {
 			)
 
 			for i in 0 ..< 30 {
-				let audioTime = CMTime(value: CMTimeValue(480_000 + i * 960), timescale: 48_000)
+				let audioTime = CMTime(value: CMTimeValue(480_000 + i * 960), timescale: 48000)
 				mockSource.send(.audio(TestAudioFrame(presentationTime: audioTime)))
 
 				let videoTime = CMTime(value: CMTimeValue(300 + i), timescale: 30)
@@ -832,8 +832,8 @@ struct StreamSessionTests {
 	private func testAudioFormat(
 		_ format: AudioEncodingConfig.Format,
 		expectedCodecName: String,
-		inputSampleRate: Int = 48_000,
-		expectedOutputSampleRate: Int = 48_000,
+		inputSampleRate: Int = 48000,
+		expectedOutputSampleRate: Int = 48000,
 	) async throws {
 		let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)

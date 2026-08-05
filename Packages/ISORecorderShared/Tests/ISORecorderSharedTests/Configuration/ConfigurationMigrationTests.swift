@@ -309,7 +309,7 @@ struct ConfigurationMigrationTests {
 			id: videoSourceID,
 			connectionType: .videoDevice(id: "usb-video"),
 			defaultName: "USB Video",
-			audioEncodingConfig: .init(format: .aac(bitrate: 64_000)),
+			audioEncodingConfig: .init(format: .aac(bitrate: 64000)),
 		)
 		let audioSource = Source(
 			connectionType: .audioDevice(id: "usb-audio"),

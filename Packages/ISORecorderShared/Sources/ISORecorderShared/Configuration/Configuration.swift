@@ -129,8 +129,8 @@ public struct Configuration: Codable, Equatable, Sendable {
 			for videoIndex in unpairedVideoDevices.indices {
 				guard let audioIndex = AVDeviceNameMatcher.mutuallyUniqueBestMatchIndex(
 					forDeviceAt: videoIndex,
-					in: unpairedVideoDevices.map { $0.device.localizedName },
-					among: availableAudioDevices.map { $0.device.localizedName },
+					in: unpairedVideoDevices.map(\.device.localizedName),
+					among: availableAudioDevices.map(\.device.localizedName),
 				) else {
 					continue
 				}

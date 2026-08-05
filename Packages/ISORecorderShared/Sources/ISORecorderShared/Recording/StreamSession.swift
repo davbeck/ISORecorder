@@ -721,11 +721,11 @@ private func audioOutputSettings(
 }
 
 private func closestAACEncodeSampleRate(to sampleRate: Double) -> Double {
-	guard sampleRate > 0 else { return 48_000 }
+	guard sampleRate > 0 else { return 48000 }
 
 	let supportedRanges = aacEncodeSampleRateRanges
 	guard !supportedRanges.isEmpty else {
-		return min(sampleRate, 48_000)
+		return min(sampleRate, 48000)
 	}
 
 	return supportedRanges
@@ -739,7 +739,7 @@ private func closestAACEncodeSampleRate(to sampleRate: Double) -> Double {
 				return lhsDistance < rhsDistance
 			}
 			return lhs < rhs
-		} ?? min(sampleRate, 48_000)
+		} ?? min(sampleRate, 48000)
 }
 
 private let aacEncodeSampleRateRanges: [AudioValueRange] = {

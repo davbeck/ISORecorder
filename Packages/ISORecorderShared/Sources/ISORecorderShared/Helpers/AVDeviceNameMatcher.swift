@@ -97,7 +97,7 @@ public enum AVDeviceNameMatcher {
 
 		return MatchScore(
 			kind: .similarBaseName,
-			similarity: commonTokens.count * 10_000 / unionCount,
+			similarity: commonTokens.count * 10000 / unionCount,
 			specificCommonCount: specificCommonCount,
 			commonCount: commonTokens.count,
 		)
