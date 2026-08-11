@@ -1597,8 +1597,8 @@ func videoOutputSettings(
 	}
 
 	if !codec.isProRes {
-		videoCompressionProperties[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality] = true
-		videoCompressionProperties[kVTCompressionPropertyKey_AllowFrameReordering] = false
+		videoCompressionProperties[kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality] = false
+		videoCompressionProperties[kVTCompressionPropertyKey_AllowFrameReordering] = true
 
 		switch encodingConfig.quality {
 		case .constantLow:
