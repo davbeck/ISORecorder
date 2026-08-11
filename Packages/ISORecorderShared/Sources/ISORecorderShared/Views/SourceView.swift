@@ -1,3 +1,4 @@
+import Accessibility
 import CoreMedia
 import Dependencies
 import NDI
@@ -8,6 +9,7 @@ private let previewWidth: CGFloat = 300
 
 struct SourcesView: View {
 	var sources: [SourceManager]
+	var isRecording: Bool
 
 	var body: some View {
 		ScrollView {
@@ -18,7 +20,7 @@ struct SourcesView: View {
 				spacing: 20,
 			) {
 				ForEach(sources) { source in
-					SourceView(source: source)
+					SourceView(source: source, isRecording: isRecording)
 				}
 			}
 		}
@@ -30,47 +32,64 @@ struct SourceView: View {
 	@Feature(.audioMeters) var audioMetersEnabled: Bool
 
 	var source: SourceManager
+	var isRecording: Bool
 
-	@State private var duration: Duration?
+	@State private var info: StreamSessionInfo?
 	@State private var videoResolution: CGSize?
+
+	private var recordingStatus: SourceRecordingStatus {
+		SourceRecordingStatus(
+			isRecording: isRecording,
+			isSourceAvailable: source.frameSource != nil,
+			expectsAudio: source.frameSource?.hasAudio ?? source.connectionType.hasAudio,
+			expectsVideo: source.frameSource?.hasVideo ?? source.connectionType.hasVideo,
+			info: info,
+		)
+	}
 
 	var body: some View {
 		VStack(alignment: .leading) {
-			VStack(alignment: .leading) {
+			VStack(alignment: .leading, spacing: 8) {
 				Text(source.name)
 					.font(.headline)
 
-				RecorderInfoView(duration: duration)
+				RecorderInfoView(duration: info?.duration)
 					.task(id: source.recorder.map { ObjectIdentifier($0) }) {
 						guard let recorder = source.recorder else {
-							self.duration = nil
+							self.info = nil
 							return
 						}
 						for await info in recorder.infoPublisher {
-							self.duration = info.duration
+							self.info = info
 						}
 					}
+
+				if recordingStatus.isVisible {
+					SourceRecordingStatusView(status: recordingStatus, sourceName: source.name)
+				}
 			}
 			.padding(.horizontal)
 			.padding(.top)
 
-			if source.frameSource.hasVideo {
+			if let frameSource = source.frameSource, frameSource.hasVideo {
 				ZStack {
 					Rectangle()
 
 					if videoPreviewsEnabled {
 						AVSampleBufferView(
-							frameSource: source.frameSource,
+							frameSource: frameSource,
 							resolution: $videoResolution,
 						)
 					}
 				}
 				.aspectRatio(videoResolution ?? CGSize(width: 16, height: 9), contentMode: .fit)
+			} else if source.frameSource == nil, source.connectionType.hasVideo {
+				UnavailableVideoPreview()
 			}
 
-			if source.frameSource.hasAudio {
+			if let frameSource = source.frameSource, frameSource.hasAudio {
 				if audioMetersEnabled {
-					MultiChannelMetersView(source: source.frameSource)
+					MultiChannelMetersView(source: frameSource)
 				} else {
 					VStack(spacing: 2) {
 						Rectangle()
@@ -81,9 +100,49 @@ struct SourceView: View {
 							.frame(height: 10)
 					}
 				}
+			} else if source.frameSource == nil, source.connectionType.hasAudio {
+				UnavailableAudioMetersView()
 			}
 		}
 		.monospacedDigit()
+		.onChange(of: recordingStatus) { _, status in
+			guard let announcement = status.accessibilityAnnouncement(sourceName: source.name) else { return }
+			AccessibilityNotification.Announcement(announcement).post()
+		}
+	}
+}
+
+private struct UnavailableVideoPreview: View {
+	var body: some View {
+		ZStack {
+			Rectangle()
+				.fill(.black)
+
+			Image(systemName: "video.slash")
+				.font(.title2)
+				.foregroundStyle(.secondary)
+		}
+		.aspectRatio(CGSize(width: 16, height: 9), contentMode: .fit)
+		.accessibilityHidden(true)
+	}
+}
+
+private struct UnavailableAudioMetersView: View {
+	var body: some View {
+		ZStack {
+			VStack(spacing: 2) {
+				Rectangle()
+					.fill(.quaternary)
+					.frame(height: 10)
+				Rectangle()
+					.fill(.quaternary)
+					.frame(height: 10)
+			}
+
+			Image(systemName: "mic.slash")
+				.foregroundStyle(.secondary)
+		}
+		.accessibilityHidden(true)
 	}
 }
 

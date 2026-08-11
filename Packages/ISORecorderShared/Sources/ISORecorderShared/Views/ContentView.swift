@@ -28,7 +28,7 @@ public struct ContentView: View {
 
 			Divider()
 
-			SourcesView(sources: manager.sources)
+			SourcesView(sources: manager.sources, isRecording: manager.isActive)
 		}
 	}
 
@@ -71,8 +71,13 @@ public struct ContentView: View {
 				}
 
 				if manager.isUsingFallbackRecordingDirectory {
-					Label("Preferred destination unavailable; using default", systemSymbol: .exclamationmarkCircleFill)
-						.foregroundStyle(.orange)
+					HStack(spacing: 6) {
+						Image(systemName: "exclamationmark.triangle.fill")
+							.foregroundStyle(Color(nsColor: .systemYellow))
+							.accessibilityHidden(true)
+
+						Text("Saving to the default recording folder")
+					}
 				}
 
 				AvailableSpaceView(recordingDirectory: manager.recordingDirectory)

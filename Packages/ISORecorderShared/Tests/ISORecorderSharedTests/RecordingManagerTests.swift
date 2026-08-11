@@ -8,7 +8,10 @@ import Testing
 @testable import ISORecorderShared
 
 @MainActor
-@Suite("RecordingManager")
+@Suite(
+	"RecordingManager",
+	.dependency(\.continuousClock, TestClock()),
+)
 struct RecordingManagerTests {
 	@Shared(.configuration) var configuration
 
@@ -46,7 +49,7 @@ struct RecordingManagerTests {
 	}
 
 	@Test
-	func sourcesFiltersOutInvalidFrameSources() {
+	func sourcesRetainsUnavailableFrameSources() {
 		$configuration.withLock {
 			$0.sources = [
 				.ndi("Camera 1"),
@@ -67,8 +70,12 @@ struct RecordingManagerTests {
 
 			let sources = manager.sources
 
-			#expect(sources.count == 1)
+			#expect(sources.count == 2)
 			#expect(sources[0].connectionType == .ndi(name: "Camera 1"))
+			#expect(sources[0].frameSource != nil)
+			#expect(sources[1].connectionType == .ndi(name: "Camera 2"))
+			#expect(sources[1].frameSource == nil)
+			#expect(sources[1].recorder == nil)
 		}
 	}
 
@@ -430,6 +437,41 @@ struct RecordingManagerTests {
 
 			// Should not have any recorders
 			#expect(manager.sources.first?.recorder == nil)
+		}
+	}
+
+	@Test
+	func unavailableSourceStartsRecordingWhenItBecomesAvailable() async {
+		$configuration.withLock {
+			$0.sources = [.ndi("Camera 1")]
+		}
+
+		let isAvailable = LockIsolated(false)
+		let clock = TestClock()
+		await withDependencies {
+			$0.continuousClock = clock
+			$0.frameSource = FrameSourceFactory { source in
+				guard isAvailable.value else { return nil }
+				return MockFrameSource(id: source.connectionType)
+			}
+		} operation: {
+			let manager = RecordingManager()
+			manager.isActive = true
+			manager.trackCapture()
+			manager.trackUnavailableSources()
+
+			#expect(manager.sources.first?.frameSource == nil)
+			#expect(manager.sources.first?.recorder == nil)
+
+			isAvailable.withValue { $0 = true }
+			await Task.megaYield()
+			await clock.advance(by: RecordingManager.unavailableSourceRefreshInterval)
+
+			#expect(manager.sources.first?.frameSource != nil)
+			#expect(manager.sources.first?.recorder != nil)
+
+			manager.isActive = false
+			manager.trackCapture()
 		}
 	}
 

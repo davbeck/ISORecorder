@@ -4,11 +4,22 @@ import Foundation
 import Observation
 import Synchronization
 
+enum RecordingTrackState: Sendable {
+	case waiting
+	case recording
+	case failed
+}
+
 struct StreamSessionInfo {
 	// MARK: - Storage
 
 	var videoInfo: StreamSessionWriterInfo?
 	var audioInfo: StreamSessionWriterInfo?
+	var videoState = RecordingTrackState.waiting
+	var audioState = RecordingTrackState.waiting
+	var hasVideoGaps = false
+	var hasAudioGaps = false
+	var wasInterrupted = false
 
 	init() {}
 
@@ -20,6 +31,7 @@ struct StreamSessionInfo {
 
 	mutating func updateVideo(at presentationTime: CMTime) {
 		videoInfo?.lastTime = presentationTime
+		videoState = .recording
 	}
 
 	mutating func startAudio(at presentationTime: CMTime) {
@@ -30,6 +42,7 @@ struct StreamSessionInfo {
 
 	mutating func updateAudio(at presentationTime: CMTime) {
 		audioInfo?.lastTime = presentationTime
+		audioState = .recording
 	}
 
 	private var maxTime: CMTime {

@@ -10,6 +10,8 @@ import Sharing
 import VideoToolbox
 
 public actor StreamSession {
+	@Dependency(\.continuousClock) private var clock
+
 	let connectionID: ConnectionID
 	let frameSource: any FrameSource
 
@@ -76,7 +78,11 @@ public actor StreamSession {
 
 	var info = StreamSessionInfo()
 	private var lastAppendedVideoPresentationTime: CMTime?
+	private var lastAppendedVideoEndTime: CMTime?
 	private var lastAppendedAudioPresentationTime: CMTime?
+	private var lastAppendedAudioEndTime: CMTime?
+	private var receivedAudioSinceHealthCheck = false
+	private var receivedVideoSinceHealthCheck = false
 
 	private var infoContinuations: [UUID: AsyncStream<StreamSessionInfo>.Continuation] = [:]
 
@@ -123,6 +129,14 @@ public actor StreamSession {
 		}
 	}
 
+	private var healthTask: Task<Void, Never>? {
+		didSet {
+			oldValue?.cancel()
+		}
+	}
+
+	static let sourceHealthCheckInterval: Duration = .seconds(3)
+
 	// MARK: - Info
 
 	private func publishInfo() {
@@ -132,9 +146,88 @@ public actor StreamSession {
 	}
 
 	private func resetInfo() {
+		let hasVideoGaps = info.hasVideoGaps
+		let hasAudioGaps = info.hasAudioGaps
+		let wasInterrupted = info.wasInterrupted
 		info = .init()
+		info.hasVideoGaps = hasVideoGaps
+		info.hasAudioGaps = hasAudioGaps
+		info.wasInterrupted = wasInterrupted
 		lastAppendedVideoPresentationTime = nil
+		lastAppendedVideoEndTime = nil
 		lastAppendedAudioPresentationTime = nil
+		lastAppendedAudioEndTime = nil
+		publishInfo()
+	}
+
+	private func didAppendAudio(at presentationTime: CMTime, through presentationEndTime: CMTime) {
+		if let lastAppendedAudioPresentationTime, let lastAppendedAudioEndTime {
+			if Self.hasMediaGap(
+				previousPresentationTime: lastAppendedAudioPresentationTime,
+				previousEndTime: lastAppendedAudioEndTime,
+				nextPresentationTime: presentationTime,
+			) {
+				info.hasAudioGaps = true
+			}
+		}
+
+		lastAppendedAudioPresentationTime = presentationTime
+		lastAppendedAudioEndTime = presentationEndTime
+		receivedAudioSinceHealthCheck = true
+		info.updateAudio(at: presentationEndTime)
+		publishInfo()
+	}
+
+	private func didAppendVideo(at presentationTime: CMTime, through presentationEndTime: CMTime) {
+		if let lastAppendedVideoPresentationTime, let lastAppendedVideoEndTime {
+			if Self.hasMediaGap(
+				previousPresentationTime: lastAppendedVideoPresentationTime,
+				previousEndTime: lastAppendedVideoEndTime,
+				nextPresentationTime: presentationTime,
+			) {
+				info.hasVideoGaps = true
+			}
+		}
+
+		lastAppendedVideoPresentationTime = presentationTime
+		lastAppendedVideoEndTime = presentationEndTime
+		receivedVideoSinceHealthCheck = true
+		info.updateVideo(at: presentationEndTime)
+		publishInfo()
+	}
+
+	nonisolated static func hasMediaGap(
+		previousPresentationTime: CMTime,
+		previousEndTime: CMTime,
+		nextPresentationTime: CMTime,
+	) -> Bool {
+		guard previousPresentationTime.isNumeric,
+		      previousEndTime.isNumeric,
+		      nextPresentationTime.isNumeric,
+		      nextPresentationTime.timescale > 0
+		else { return false }
+
+		let timestampTolerance = CMTime(value: 1, timescale: nextPresentationTime.timescale)
+		let previousDuration = previousEndTime - previousPresentationTime
+		let tolerance = previousDuration > timestampTolerance ? timestampTolerance : .zero
+		return nextPresentationTime > previousEndTime + tolerance
+	}
+
+	private func didFailWriting(_ track: RecordingTrack) {
+		info.wasInterrupted = true
+
+		if shouldUseCombinedWriter {
+			info.audioState = .failed
+			info.videoState = .failed
+		} else {
+			switch track {
+			case .audio:
+				info.audioState = .failed
+			case .video:
+				info.videoState = .failed
+			}
+		}
+
 		publishInfo()
 	}
 
@@ -169,6 +262,14 @@ public actor StreamSession {
 	func start() async {
 		guard runTask == nil else { return }
 
+		let healthTimer = clock.timer(interval: Self.sourceHealthCheckInterval)
+		healthTask = Task { [weak self] in
+			for await _ in healthTimer {
+				guard let self else { return }
+				await self.checkSourceHealth()
+			}
+		}
+
 		if #available(macOS 26.0, *) {
 			runTask = Task.immediate(priority: .high) {
 				await self.run()
@@ -187,9 +288,38 @@ public actor StreamSession {
 	func stop() async {
 		let task = runTask
 
+		healthTask = nil
 		runTask = nil
 
 		await task?.value
+	}
+
+	private func checkSourceHealth() {
+		var didChange = false
+
+		if frameSource.hasAudio {
+			if receivedAudioSinceHealthCheck {
+				receivedAudioSinceHealthCheck = false
+			} else if info.audioState != .failed {
+				info.audioState = .failed
+				info.wasInterrupted = true
+				didChange = true
+			}
+		}
+
+		if frameSource.hasVideo {
+			if receivedVideoSinceHealthCheck {
+				receivedVideoSinceHealthCheck = false
+			} else if info.videoState != .failed {
+				info.videoState = .failed
+				info.wasInterrupted = true
+				didChange = true
+			}
+		}
+
+		if didChange {
+			publishInfo()
+		}
 	}
 
 	func update(
@@ -307,14 +437,12 @@ public actor StreamSession {
 						}
 
 						try await writerSession.appendAudio(sampleBuffer)
-						lastAppendedAudioPresentationTime = presentationTime
-
-						self.info.updateAudio(at: presentationEndTime)
-						publishInfo()
+						didAppendAudio(at: presentationTime, through: presentationEndTime)
 					} catch is CancellationError {
 						return
 					} catch {
 						log.error(error)
+						didFailWriting(.audio)
 						audioWriterSession = nil
 						resetCombinedWriterAfterFailure()
 					}
@@ -363,14 +491,12 @@ public actor StreamSession {
 						}
 
 						try await writerSession.appendVideo(sampleBuffer)
-						lastAppendedVideoPresentationTime = presentationTime
-
-						self.info.updateVideo(at: presentationEndTime)
-						publishInfo()
+						didAppendVideo(at: presentationTime, through: presentationEndTime)
 					} catch is CancellationError {
 						return
 					} catch {
 						log.error(error)
+						didFailWriting(.video)
 						videoWriterSession = nil
 						resetCombinedWriterAfterFailure()
 					}
@@ -391,9 +517,7 @@ public actor StreamSession {
 		   existing.canAppendAudio(sampleRate: frame.sampleRate, numberOfChannels: frame.numberOfChannels)
 		{
 			try await existing.appendAudio(frame.sampleBuffer)
-			lastAppendedAudioPresentationTime = frame.presentationTime
-			info.updateAudio(at: frame.presentationEndTime)
-			publishInfo()
+			didAppendAudio(at: frame.presentationTime, through: frame.presentationEndTime)
 			return
 		}
 
@@ -416,9 +540,7 @@ public actor StreamSession {
 		   existing.size == frame.size
 		{
 			try await existing.appendVideo(frame.sampleBuffer)
-			lastAppendedVideoPresentationTime = frame.presentationTime
-			info.updateVideo(at: frame.presentationEndTime)
-			publishInfo()
+			didAppendVideo(at: frame.presentationTime, through: frame.presentationEndTime)
 			return
 		}
 
@@ -435,6 +557,8 @@ public actor StreamSession {
 		let overflow = pendingCombinedAudioFrames.count - Self.maximumPendingCombinedAudioFrames
 		if overflow > 0 {
 			pendingCombinedAudioFrames.removeFirst(overflow)
+			info.hasAudioGaps = true
+			publishInfo()
 		}
 	}
 
@@ -443,6 +567,8 @@ public actor StreamSession {
 		let overflow = pendingCombinedVideoFrames.count - Self.maximumPendingCombinedVideoFrames
 		if overflow > 0 {
 			pendingCombinedVideoFrames.removeFirst(overflow)
+			info.hasVideoGaps = true
+			publishInfo()
 		}
 	}
 
@@ -484,9 +610,7 @@ public actor StreamSession {
 				continue
 			}
 			try await writerSession.appendAudio(audioFrame.sampleBuffer)
-			lastAppendedAudioPresentationTime = audioFrame.presentationTime
-			info.updateAudio(at: audioFrame.presentationEndTime)
-			publishInfo()
+			didAppendAudio(at: audioFrame.presentationTime, through: audioFrame.presentationEndTime)
 		}
 
 		for videoFrame in pendingCombinedVideoFrames {
@@ -494,9 +618,7 @@ public actor StreamSession {
 				continue
 			}
 			try await writerSession.appendVideo(videoFrame.sampleBuffer)
-			lastAppendedVideoPresentationTime = videoFrame.presentationTime
-			info.updateVideo(at: videoFrame.presentationEndTime)
-			publishInfo()
+			didAppendVideo(at: videoFrame.presentationTime, through: videoFrame.presentationEndTime)
 		}
 
 		pendingCombinedAudioFrames.removeAll()
@@ -517,6 +639,11 @@ private func frameRate(for frameDuration: CMTime) -> Double? {
 	let seconds = frameDuration.seconds
 	guard seconds.isFinite, seconds > 0 else { return nil }
 	return 1 / seconds
+}
+
+private enum RecordingTrack {
+	case audio
+	case video
 }
 
 private struct PendingAudioFrame {
