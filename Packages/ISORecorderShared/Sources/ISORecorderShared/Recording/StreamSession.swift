@@ -18,63 +18,15 @@ public actor StreamSession {
 	let frameSource: any FrameSource
 
 	private var activeItem: String = ""
-	private var activeItemID: UUID? {
-		didSet {
-			guard activeItemID != oldValue else { return }
-			videoWriterSession = nil
-			audioWriterSession = nil
-			combinedWriterSession = nil
-			pendingCombinedAudioFrames.removeAll()
-			pendingCombinedVideoFrames.removeAll()
-			resetInfo()
-		}
-	}
+	private var activeItemID: UUID?
 
-	var videoEncodingConfig: VideoEncodingConfig {
-		didSet {
-			guard videoEncodingConfig != oldValue else { return }
-			videoWriterSession = nil
-			combinedWriterSession = nil
-			pendingCombinedAudioFrames.removeAll()
-			pendingCombinedVideoFrames.removeAll()
-			resetInfo()
-		}
-	}
+	var videoEncodingConfig: VideoEncodingConfig
 
-	var audioEncodingConfig: AudioEncodingConfig {
-		didSet {
-			guard audioEncodingConfig != oldValue else { return }
-			audioWriterSession = nil
-			combinedWriterSession = nil
-			pendingCombinedAudioFrames.removeAll()
-			pendingCombinedVideoFrames.removeAll()
-			resetInfo()
-		}
-	}
+	var audioEncodingConfig: AudioEncodingConfig
 
-	var recordingOutputMode: RecordingOutputMode {
-		didSet {
-			guard recordingOutputMode != oldValue else { return }
-			audioWriterSession = nil
-			videoWriterSession = nil
-			combinedWriterSession = nil
-			pendingCombinedAudioFrames.removeAll()
-			pendingCombinedVideoFrames.removeAll()
-			resetInfo()
-		}
-	}
+	var recordingOutputMode: RecordingOutputMode
 
-	var recordingDirectory: URL {
-		didSet {
-			guard recordingDirectory != oldValue else { return }
-			audioWriterSession = nil
-			videoWriterSession = nil
-			combinedWriterSession = nil
-			pendingCombinedAudioFrames.removeAll()
-			pendingCombinedVideoFrames.removeAll()
-			resetInfo()
-		}
-	}
+	var recordingDirectory: URL
 
 	var info = StreamSessionInfo()
 	private var lastAppendedVideoPresentationTime: CMTime?
@@ -85,6 +37,17 @@ public actor StreamSession {
 	private var receivedVideoSinceHealthCheck = false
 	private nonisolated let sourceDropAccumulator = SourceDropAccumulator()
 	private var writerRetryTasks: [WriterRetryScope: Task<Void, Never>] = [:]
+	private var recordingBoundaries: [UUID: RecordingBoundary] = [:]
+	private var recordingBoundaryOrder: [UUID] = []
+	private var latestRecordingBoundary: RecordingBoundary?
+	private var readyRecordingBoundaries: [UUID: Bool] = [:]
+	private var applyingRecordingBoundaryID: UUID?
+	private var queueDrainContinuations: [UUID: CheckedContinuation<Bool, Never>] = [:]
+	private var queueDrainTimeoutTasks: [UUID: Task<Void, Never>] = [:]
+	private var reachedStopBoundary = false
+	private var isDrainingForStop = false
+	private var frameBoundaryDeliveryTask: Task<Void, Never>?
+	private var frameBoundaryDeliveryGeneration = 0
 
 	private var infoContinuations: [UUID: AsyncStream<StreamSessionInfo>.Continuation] = [:]
 
@@ -347,9 +310,9 @@ public actor StreamSession {
 			await task.value
 		case let .running(runTask):
 			healthTask = nil
-			runTask.cancel()
-
 			let stoppingTask = Task {
+				_ = await self.drainFrameQueueBeforeStop()
+				runTask.cancel()
 				await runTask.value
 				await self.completeStop()
 			}
@@ -359,15 +322,56 @@ public actor StreamSession {
 	}
 
 	private func completeStop() async {
-		applyAccumulatedSourceDrops()
+		for task in queueDrainTimeoutTasks.values {
+			task.cancel()
+		}
+		queueDrainTimeoutTasks.removeAll()
+		await applyAccumulatedSourceDrops(includeAllBoundaries: true)
+		for id in recordingBoundaryOrder {
+			await applyRecordingBoundary(id: id, wasDropped: true)
+		}
 		cancelWriterRetries()
+		await drainPendingCombinedFrames()
 		closeCurrentWriterSessions()
 		await waitForWriterFinalizations()
+		isDrainingForStop = false
+		reachedStopBoundary = false
 		lifecycle = .stopped
 	}
 
-	private func checkSourceHealth() {
-		applyAccumulatedSourceDrops()
+	private func drainFrameQueueBeforeStop() async -> Bool {
+		isDrainingForStop = true
+		cancelWriterRetries()
+
+		let id = UUID()
+		let clock = clock
+		return await withCheckedContinuation { continuation in
+			queueDrainContinuations[id] = continuation
+			queueDrainTimeoutTasks[id] = Task {
+				do {
+					try await clock.sleep(for: Self.stopDrainTimeout)
+				} catch {
+					return
+				}
+				await self.frameQueueDrainTimedOut(id: id)
+			}
+			Task {
+				await self.deliverFrameBoundary(id: id)
+			}
+		}
+	}
+
+	private func frameQueueDrainTimedOut(id: UUID) {
+		guard let continuation = queueDrainContinuations.removeValue(forKey: id) else { return }
+		queueDrainTimeoutTasks[id] = nil
+		info.wasInterrupted = true
+		publishInfo()
+		log.warning("Timed out draining accepted frames before stopping; cancelling the encoder")
+		continuation.resume(returning: false)
+	}
+
+	private func checkSourceHealth() async {
+		await applyAccumulatedSourceDrops()
 		var didChange = false
 
 		if frameSource.hasAudio {
@@ -402,25 +406,129 @@ public actor StreamSession {
 		recordingOutputMode: RecordingOutputMode,
 		recordingDirectory: URL,
 		activeItemID: UUID? = nil,
-	) {
-		self.activeItem = activeItem
-		self.activeItemID = activeItemID
+	) async {
+		if case .stopping = lifecycle { return }
 
-		self.videoEncodingConfig = videoEncodingConfig
-		self.audioEncodingConfig = audioEncodingConfig
-		self.recordingOutputMode = recordingOutputMode
-		self.recordingDirectory = recordingDirectory
+		let currentActiveItemID = latestRecordingBoundary?.activeItemID ?? self.activeItemID
+		let currentVideoEncodingConfig = latestRecordingBoundary?.videoEncodingConfig ?? self.videoEncodingConfig
+		let currentAudioEncodingConfig = latestRecordingBoundary?.audioEncodingConfig ?? self.audioEncodingConfig
+		let currentRecordingOutputMode = latestRecordingBoundary?.recordingOutputMode ?? self.recordingOutputMode
+		let currentRecordingDirectory = latestRecordingBoundary?.recordingDirectory ?? self.recordingDirectory
+		let shouldRotate = currentActiveItemID != activeItemID ||
+			currentVideoEncodingConfig != videoEncodingConfig ||
+			currentAudioEncodingConfig != audioEncodingConfig ||
+			currentRecordingOutputMode != recordingOutputMode ||
+			currentRecordingDirectory != recordingDirectory
+		if shouldRotate {
+			await enqueueRecordingBoundary(
+				RecordingBoundary(
+					activeItem: activeItem,
+					activeItemID: activeItemID,
+					videoEncodingConfig: videoEncodingConfig,
+					audioEncodingConfig: audioEncodingConfig,
+					recordingOutputMode: recordingOutputMode,
+					recordingDirectory: recordingDirectory,
+				),
+			)
+			return
+		}
+
+		if var boundary = latestRecordingBoundary {
+			boundary.activeItem = activeItem
+			latestRecordingBoundary = boundary
+			recordingBoundaries[boundary.id] = boundary
+		} else {
+			self.activeItem = activeItem
+		}
 	}
 
-	func chop() {
-		audioWriterSession = nil
+	func chop() async {
+		if case .stopping = lifecycle { return }
 
-		videoWriterSession = nil
+		let boundary = latestRecordingBoundary ?? RecordingBoundary(
+			activeItem: activeItem,
+			activeItemID: activeItemID,
+			videoEncodingConfig: videoEncodingConfig,
+			audioEncodingConfig: audioEncodingConfig,
+			recordingOutputMode: recordingOutputMode,
+			recordingDirectory: recordingDirectory,
+		)
+		await enqueueRecordingBoundary(boundary.withNewID())
+	}
 
-		combinedWriterSession = nil
-		pendingCombinedAudioFrames.removeAll()
-		pendingCombinedVideoFrames.removeAll()
-		resetInfo()
+	private func enqueueRecordingBoundary(_ boundary: RecordingBoundary) async {
+		recordingBoundaries[boundary.id] = boundary
+		recordingBoundaryOrder.append(boundary.id)
+		latestRecordingBoundary = boundary
+
+		if case .running = lifecycle {
+			await deliverFrameBoundary(id: boundary.id)
+			return
+		}
+
+		await applyRecordingBoundary(id: boundary.id, wasDropped: false)
+	}
+
+	private func deliverFrameBoundary(id: UUID) async {
+		let previousTask = frameBoundaryDeliveryTask
+		frameBoundaryDeliveryGeneration += 1
+		let generation = frameBoundaryDeliveryGeneration
+		let task = Task { [frameSource] in
+			await previousTask?.value
+			if await !(frameSource.enqueueBoundary(id: id)) {
+				await self.applyFrameBoundary(id: id, wasDropped: false)
+			}
+		}
+		frameBoundaryDeliveryTask = task
+		await task.value
+		if frameBoundaryDeliveryGeneration == generation {
+			frameBoundaryDeliveryTask = nil
+		}
+	}
+
+	private func applyRecordingBoundary(id: UUID, wasDropped: Bool) async {
+		guard recordingBoundaries[id] != nil else { return }
+		readyRecordingBoundaries[id] = (readyRecordingBoundaries[id] ?? false) || wasDropped
+		guard applyingRecordingBoundaryID == nil else { return }
+
+		while let nextID = recordingBoundaryOrder.first,
+		      let nextWasDropped = readyRecordingBoundaries.removeValue(forKey: nextID)
+		{
+			applyingRecordingBoundaryID = nextID
+			await rotateWriterSessions()
+			guard let boundary = recordingBoundaries.removeValue(forKey: nextID) else {
+				applyingRecordingBoundaryID = nil
+				continue
+			}
+			recordingBoundaryOrder.removeFirst()
+
+			activeItem = boundary.activeItem
+			activeItemID = boundary.activeItemID
+			videoEncodingConfig = boundary.videoEncodingConfig
+			audioEncodingConfig = boundary.audioEncodingConfig
+			recordingOutputMode = boundary.recordingOutputMode
+			recordingDirectory = boundary.recordingDirectory
+			if latestRecordingBoundary?.id == nextID {
+				latestRecordingBoundary = nil
+			}
+			resetInfo()
+			if nextWasDropped {
+				info.wasInterrupted = true
+				publishInfo()
+			}
+			applyingRecordingBoundaryID = nil
+		}
+	}
+
+	private func applyFrameBoundary(id: UUID, wasDropped: Bool) async {
+		if let continuation = queueDrainContinuations.removeValue(forKey: id) {
+			queueDrainTimeoutTasks.removeValue(forKey: id)?.cancel()
+			reachedStopBoundary = true
+			continuation.resume(returning: true)
+			return
+		}
+
+		await applyRecordingBoundary(id: id, wasDropped: wasDropped)
 	}
 
 	private func writerRetryScope(for track: RecordingTrack) -> WriterRetryScope {
@@ -451,6 +559,7 @@ public actor StreamSession {
 	}
 
 	private func beginWriterRetry(for track: RecordingTrack) {
+		guard !isDrainingForStop else { return }
 		let scope = writerRetryScope(for: track)
 		guard writerRetryTasks[scope] == nil else { return }
 
@@ -587,13 +696,11 @@ public actor StreamSession {
 		var started: CheckedContinuation<Void, Never>? = started
 		defer {
 			started?.resume()
-			applyAccumulatedSourceDrops()
-			closeCurrentWriterSessions()
 		}
 
 		while !Task.isCancelled {
 			let accumulator = sourceDropAccumulator
-			let frames = frameSource.frames(
+			let frames = await frameSource.frames(
 				bufferingPolicy: .recording,
 				onDrop: { drop in accumulator.record(drop) },
 			)
@@ -601,8 +708,13 @@ public actor StreamSession {
 			started?.resume()
 			started = nil
 
-			for await frame in frames {
-				applyAccumulatedSourceDrops()
+			for await delivery in frames {
+				await frameSource.synchronizeFrameDelivery()
+				await applyAccumulatedSourceDrops(boundariesThrough: delivery.sequence)
+				if reachedStopBoundary {
+					return
+				}
+				let frame = delivery.frame
 				switch frame {
 				case let .audio(frame):
 					do {
@@ -720,16 +832,33 @@ public actor StreamSession {
 						videoWriterSession = nil
 						resetCombinedWriterAfterFailure(failedTrack: .video)
 					}
+				case let .boundary(id):
+					await applyFrameBoundary(id: id, wasDropped: false)
+					if reachedStopBoundary {
+						return
+					}
 				}
 			}
 
+			await frameSource.synchronizeFrameDelivery()
+			await applyAccumulatedSourceDrops(includeAllBoundaries: true)
 			publishInfo()
 		}
 	}
 
-	private func applyAccumulatedSourceDrops() {
-		let counts = sourceDropAccumulator.take()
-		guard counts.audio > 0 || counts.video > 0 else { return }
+	private func applyAccumulatedSourceDrops(
+		boundariesThrough sequence: UInt64? = nil,
+		includeAllBoundaries: Bool = false,
+	) async {
+		let counts = sourceDropAccumulator.take(
+			boundariesThrough: sequence,
+			includeAllBoundaries: includeAllBoundaries,
+		)
+		guard counts.audio > 0 || counts.video > 0 || !counts.boundaries.isEmpty else { return }
+
+		for boundary in counts.boundaries {
+			await applyFrameBoundary(id: boundary.id, wasDropped: true)
+		}
 
 		if counts.audio > 0 {
 			info.droppedAudioFrameCount += counts.audio
@@ -756,6 +885,8 @@ public actor StreamSession {
 		case .video:
 			info.droppedVideoFrameCount += count
 			info.hasVideoGaps = true
+		case .boundary:
+			return
 		}
 		info.wasInterrupted = true
 		publishInfo()
@@ -1065,9 +1196,15 @@ private enum WriterRetryScope: Hashable {
 }
 
 private final class SourceDropAccumulator: Sendable {
+	struct Boundary: Sendable {
+		var id: UUID
+		var replacementSequence: UInt64?
+	}
+
 	struct Counts: Sendable {
 		var audio = 0
 		var video = 0
+		var boundaries: [Boundary] = []
 	}
 
 	private let counts = Mutex(Counts())
@@ -1079,16 +1216,56 @@ private final class SourceDropAccumulator: Sendable {
 				counts.audio += 1
 			case .video:
 				counts.video += 1
+			case let .boundary(id):
+				counts.boundaries.append(Boundary(
+					id: id,
+					replacementSequence: drop.replacementSequence,
+				))
 			}
 		}
 	}
 
-	func take() -> Counts {
+	func take(
+		boundariesThrough sequence: UInt64?,
+		includeAllBoundaries: Bool,
+	) -> Counts {
 		counts.withLock { counts in
-			let result = counts
-			counts = .init()
+			var result = Counts(audio: counts.audio, video: counts.video)
+			counts.audio = 0
+			counts.video = 0
+
+			if includeAllBoundaries {
+				result.boundaries = counts.boundaries
+				counts.boundaries.removeAll()
+			} else if let sequence {
+				let pending = counts.boundaries
+				counts.boundaries.removeAll(keepingCapacity: true)
+				for boundary in pending {
+					if boundary.replacementSequence.map({ $0 <= sequence }) ?? true {
+						result.boundaries.append(boundary)
+					} else {
+						counts.boundaries.append(boundary)
+					}
+				}
+			}
 			return result
 		}
+	}
+}
+
+private struct RecordingBoundary {
+	var id = UUID()
+	var activeItem: String
+	var activeItemID: UUID?
+	var videoEncodingConfig: VideoEncodingConfig
+	var audioEncodingConfig: AudioEncodingConfig
+	var recordingOutputMode: RecordingOutputMode
+	var recordingDirectory: URL
+
+	func withNewID() -> Self {
+		var copy = self
+		copy.id = UUID()
+		return copy
 	}
 }
 

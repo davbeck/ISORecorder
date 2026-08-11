@@ -226,18 +226,20 @@ struct AVDeviceFrameSourceTests {
 		)))
 
 		var iterator = stream.makeAsyncIterator()
-		let receivedFrame = await iterator.next()
-		guard case let .video(receivedVideoFrame) = receivedFrame else {
+		let receivedDelivery = await iterator.next()
+		guard case let .video(receivedVideoFrame) = receivedDelivery?.frame else {
 			Issue.record("Expected a video frame")
 			return
 		}
 
+		#expect(receivedDelivery?.sequence == 2)
 		#expect(receivedVideoFrame.presentationTime == CMTime(value: 2, timescale: 30))
 		#expect(drops.withLock { $0 } == [
 			FrameSourceDrop(
 				media: .video,
 				cause: .subscriberBuffer,
 				presentationTime: CMTime(value: 1, timescale: 30),
+				replacementSequence: 2,
 			),
 		])
 	}
@@ -255,5 +257,67 @@ struct AVDeviceFrameSourceTests {
 		await consumer.value
 
 		#expect(await delegate.subscriberCount() == 0)
+	}
+
+	@Test
+	func boundaryDeliverySucceedsOnlyForLiveSubscriptions() async {
+		let delegate = AVDeviceFrameSource.SampleBufferDelegate()
+		let stream = delegate.frames(bufferingPolicy: .bufferingNewest(1), onDrop: nil)
+		#expect(await delegate.subscriberCount() == 1)
+
+		let id = UUID()
+		#expect(await delegate.yieldIfSubscribed(.boundary(id)))
+		var iterator = stream.makeAsyncIterator()
+		let delivery = await iterator.next()
+		guard case let .boundary(receivedID) = delivery?.frame else {
+			Issue.record("Expected a boundary")
+			return
+		}
+		#expect(delivery?.sequence == 1)
+		#expect(receivedID == id)
+
+		let consumer = Task {
+			for await _ in stream {}
+		}
+		consumer.cancel()
+		await consumer.value
+		#expect(await delegate.subscriberCount() == 0)
+		#expect(await !(delegate.yieldIfSubscribed(.boundary(UUID()))))
+	}
+
+	@Test
+	func droppedBoundaryIdentifiesItsReplacementDelivery() async {
+		let delegate = AVDeviceFrameSource.SampleBufferDelegate()
+		let drops = Mutex<[FrameSourceDrop]>([])
+		let stream = delegate.frames(
+			bufferingPolicy: .bufferingNewest(1),
+			onDrop: { drop in
+				drops.withLock { $0.append(drop) }
+			},
+		)
+		#expect(await delegate.subscriberCount() == 1)
+
+		let boundaryID = UUID()
+		await delegate.yield(.boundary(boundaryID))
+		await delegate.yield(.video(TestVideoFrame(
+			presentationTime: CMTime(value: 2, timescale: 30),
+			resolution: CGSize(width: 1, height: 1),
+		)))
+
+		var iterator = stream.makeAsyncIterator()
+		let delivery = await iterator.next()
+		guard case .video = delivery?.frame else {
+			Issue.record("Expected the replacement video frame")
+			return
+		}
+		#expect(delivery?.sequence == 2)
+		#expect(drops.withLock { $0 } == [
+			FrameSourceDrop(
+				media: .boundary(boundaryID),
+				cause: .subscriberBuffer,
+				presentationTime: nil,
+				replacementSequence: 2,
+			),
+		])
 	}
 }

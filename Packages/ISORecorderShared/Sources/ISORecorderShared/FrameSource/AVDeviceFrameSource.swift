@@ -440,21 +440,28 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 		log.info("AVDeviceFrameSource: Final format is \(finalDimensions.width)x\(finalDimensions.height)")
 	}
 
-	func frames() -> any AsyncSequence<Frame, Never> {
-		frames(bufferingPolicy: .recording, onDrop: nil)
+	func frames() async -> any AsyncSequence<FrameDelivery, Never> {
+		await frames(bufferingPolicy: .recording, onDrop: nil)
 	}
 
 	func frames(
 		bufferingPolicy: FrameBufferingPolicy,
 		onDrop: FrameSourceDropHandler?,
-	) -> any AsyncSequence<Frame, Never> {
+	) async -> any AsyncSequence<FrameDelivery, Never> {
 		delegate.frames(bufferingPolicy: bufferingPolicy, onDrop: onDrop)
+	}
+
+	func enqueueBoundary(id: UUID) async -> Bool {
+		await delegate.yieldIfSubscribed(.boundary(id))
+	}
+
+	func synchronizeFrameDelivery() async {
+		await delegate.synchronizeDelivery()
 	}
 
 	final class SampleBufferDelegate: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
 		struct Subscription: Sendable {
-			var continuation: AsyncStream<Frame>.Continuation
-			var onDrop: FrameSourceDropHandler?
+			var buffer: FrameDeliveryBuffer
 		}
 
 		let queue = DispatchQueue(
@@ -467,24 +474,21 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 		func frames(
 			bufferingPolicy: FrameBufferingPolicy,
 			onDrop: FrameSourceDropHandler?,
-		) -> AsyncStream<Frame> {
+		) -> AsyncStream<FrameDelivery> {
 			let id = UUID()
-			let (stream, continuation) = AsyncStream.makeStream(
-				of: Frame.self,
-				bufferingPolicy: bufferingPolicy.asyncStreamPolicy,
+			let buffer = FrameDeliveryBuffer(
+				bufferingPolicy: bufferingPolicy,
+				onDrop: onDrop,
+				onTermination: { [weak self] _ in
+					self?.removeSubscription(id: id)
+				},
 			)
-			continuation.onTermination = { [weak self] _ in
-				self?.removeSubscription(id: id)
-			}
 
 			queue.async {
-				self.subscriptions[id] = Subscription(
-					continuation: continuation,
-					onDrop: onDrop,
-				)
+				self.subscriptions[id] = Subscription(buffer: buffer)
 			}
 
-			return stream
+			return buffer.stream
 		}
 
 		func removeSubscription(id: UUID) {
@@ -498,24 +502,35 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 				let subscriptions = Array(self.subscriptions.values)
 				self.subscriptions.removeAll()
 				for subscription in subscriptions {
-					subscription.continuation.finish()
+					subscription.buffer.finish()
+				}
+			}
+		}
+
+		func yieldIfSubscribed(_ frame: Frame) async -> Bool {
+			await withCheckedContinuation { continuation in
+				queue.async {
+					continuation.resume(returning: self.broadcast(frame))
 				}
 			}
 		}
 
 		func yield(_ frame: Frame) async {
-			await withCheckedContinuation { continuation in
-				queue.async {
-					self.broadcast(frame)
-					continuation.resume()
-				}
-			}
+			_ = await yieldIfSubscribed(frame)
 		}
 
 		func subscriberCount() async -> Int {
 			await withCheckedContinuation { continuation in
 				queue.async {
 					continuation.resume(returning: self.subscriptions.count)
+				}
+			}
+		}
+
+		func synchronizeDelivery() async {
+			await withCheckedContinuation { continuation in
+				queue.async {
+					continuation.resume()
 				}
 			}
 		}
@@ -543,27 +558,19 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 				presentationTime: sampleBuffer.presentationTimeStamp,
 			)
 			for subscription in subscriptions.values {
-				subscription.onDrop?(drop)
+				subscription.buffer.report(drop)
 			}
 		}
 
-		private func broadcast(_ frame: Frame) {
+		@discardableResult
+		private func broadcast(_ frame: Frame) -> Bool {
+			var delivered = false
 			for subscription in subscriptions.values {
-				switch subscription.continuation.yield(frame) {
-				case let .dropped(droppedFrame):
-					subscription.onDrop?(
-						FrameSourceDrop(
-							media: droppedFrame.sourceDropMedia,
-							cause: .subscriberBuffer,
-							presentationTime: droppedFrame.presentationTime,
-						),
-					)
-				case .enqueued, .terminated:
-					break
-				@unknown default:
-					break
+				if subscription.buffer.yield(frame) {
+					delivered = true
 				}
 			}
+			return delivered
 		}
 	}
 }

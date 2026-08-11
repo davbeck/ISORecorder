@@ -249,6 +249,394 @@ struct StreamSessionTests {
 	}
 
 	@Test
+	func stopDrainsFramesAlreadyAcceptedBySource() async throws {
+		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "Drain",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+			for index in 0 ..< 100 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			await session.stop()
+		}
+
+		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
+		let result = try await FFprobeValidator().probe(movFile)
+		#expect(result.streams.first { $0.codecType == "video" }?.frameCount == 100)
+		#expect(try await FFprobeValidator().validateIntegrity(movFile))
+	}
+
+	@Test
+	func stopTimesOutWhenSourceDoesNotDeliverDrainBoundary() async {
+		let source = ControlledBoundaryFrameSource(bufferLimit: 1)
+		source.automaticallyDeliverBoundaries = false
+		let clock = TestClock()
+
+		await withDependencies {
+			$0.continuousClock = clock
+		} operation: {
+			let session = StreamSession(
+				connectionID: source.id,
+				frameSource: source,
+				activeItem: "Drain",
+				videoEncodingConfig: VideoEncodingConfig(),
+				audioEncodingConfig: AudioEncodingConfig(),
+			)
+
+			await session.start()
+			let stopTask = Task { await session.stop() }
+			while source.boundaryIDs.isEmpty {
+				await Task.yield()
+			}
+			await Task.megaYield()
+			await clock.advance(by: StreamSession.stopDrainTimeout)
+			await stopTask.value
+
+			let info = await session.info
+			#expect(info.wasInterrupted)
+		}
+	}
+
+	@Test
+	func droppedStopBoundaryIsAppliedBeforeItsReplacementFrame() async throws {
+		let source = ControlledBoundaryFrameSource(bufferLimit: 1, gateFirstTwoDeliveries: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: source.id,
+				frameSource: source,
+				activeItem: "Drain",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+			source.send(.video(TestVideoFrame(
+				presentationTime: CMTime(value: 30, timescale: 30),
+				resolution: CGSize(width: 320, height: 180),
+			)))
+			await source.firstDeliveryStarted.wait()
+
+			let stopTask = Task { await session.stop() }
+			while source.boundaryIDs.isEmpty {
+				await Task.yield()
+			}
+			source.send(
+				.video(TestVideoFrame(
+					presentationTime: CMTime(value: 31, timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)),
+				delayingDropCallback: true,
+			)
+
+			source.firstDeliveryRelease.open()
+			await source.secondDeliveryStarted.wait()
+			source.deliverPendingDrop()
+			source.secondDeliveryRelease.open()
+			await stopTask.value
+		}
+
+		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
+		let result = try await FFprobeValidator().probe(movFile)
+		#expect(result.streams.first { $0.codecType == "video" }?.frameCount == 1)
+		#expect(try await FFprobeValidator().validateIntegrity(movFile))
+	}
+
+	@Test
+	func droppedBoundaryWaitsForDequeuedPreBoundaryFrame() async throws {
+		let source = ControlledBoundaryFrameSource(bufferLimit: 1, gateFirstTwoDeliveries: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+		let dateCounter = Mutex(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+
+		await withDependencies {
+			$0.date = DateGenerator {
+				baseDate.addingTimeInterval(Double(dateCounter.withLock { counter in
+					defer { counter += 1 }
+					return counter
+				}))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let videoConfig = VideoEncodingConfig(codec: .h264, quality: .constantMedium)
+			let audioConfig = AudioEncodingConfig()
+			let session = StreamSession(
+				connectionID: source.id,
+				frameSource: source,
+				activeItem: "Before",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+
+			await session.start()
+			source.send(.video(TestVideoFrame(
+				presentationTime: CMTime(value: 30, timescale: 30),
+				resolution: CGSize(width: 320, height: 180),
+			)))
+			await source.firstDeliveryStarted.wait()
+
+			await session.update(
+				activeItem: "After",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingOutputMode: .separateFiles,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+			source.send(
+				.video(TestVideoFrame(
+					presentationTime: CMTime(value: 31, timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)),
+				delayingDropCallback: true,
+			)
+			source.deliverPendingDrop()
+			source.firstDeliveryRelease.open()
+
+			await source.secondDeliveryStarted.wait()
+			source.secondDeliveryRelease.open()
+			_ = await session.infoPublisher.first {
+				($0.videoInfo?.lastTime ?? .zero) >= CMTime(value: 32, timescale: 30)
+			}
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		let beforeFile = try #require(movFiles.first { $0.lastPathComponent.contains("Before") })
+		let afterFile = try #require(movFiles.first { $0.lastPathComponent.contains("After") })
+		let validator = FFprobeValidator()
+		#expect(try await validator.probe(beforeFile).streams.first { $0.codecType == "video" }?.frameCount == 1)
+		#expect(try await validator.probe(afterFile).streams.first { $0.codecType == "video" }?.frameCount == 1)
+		#expect(try await validator.validateIntegrity(beforeFile))
+		#expect(try await validator.validateIntegrity(afterFile))
+	}
+
+	@Test
+	func updateDuringStopCannotRetagAcceptedFrames() async throws {
+		let source = ControlledBoundaryFrameSource(bufferLimit: 2, gateFirstTwoDeliveries: true)
+		source.automaticallyDeliverBoundaries = false
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let videoConfig = VideoEncodingConfig(codec: .h264, quality: .constantMedium)
+			let audioConfig = AudioEncodingConfig()
+			let session = StreamSession(
+				connectionID: source.id,
+				frameSource: source,
+				activeItem: "Old",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+
+			await session.start()
+			source.send(.video(TestVideoFrame(
+				presentationTime: CMTime(value: 30, timescale: 30),
+				resolution: CGSize(width: 320, height: 180),
+			)))
+			await source.firstDeliveryStarted.wait()
+
+			let stopTask = Task { await session.stop() }
+			while source.boundaryIDs.isEmpty {
+				await Task.yield()
+			}
+			await session.update(
+				activeItem: "After",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingOutputMode: .separateFiles,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+
+			source.secondDeliveryRelease.open()
+			source.firstDeliveryRelease.open()
+			source.deliverBoundary(id: source.boundaryIDs[0])
+			await stopTask.value
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		#expect(movFiles.count == 1)
+		#expect(movFiles[0].lastPathComponent.contains("Old"))
+		#expect(!movFiles[0].lastPathComponent.contains("After"))
+	}
+
+	@Test
+	func itemChangeFollowsFramesAlreadyAcceptedBySource() async throws {
+		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+		let dateCounter = Mutex<Int>(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+
+		await withDependencies {
+			$0.date = DateGenerator {
+				let offset = dateCounter.withLock { value -> Int in
+					defer { value += 1 }
+					return value
+				}
+				return baseDate.addingTimeInterval(Double(offset))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let videoConfig = VideoEncodingConfig(codec: .h264, quality: .constantMedium)
+			let audioConfig = AudioEncodingConfig()
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "Before",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+
+			await session.start()
+			for index in 0 ..< 80 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+
+			await session.update(
+				activeItem: "After",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingOutputMode: .separateFiles,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+
+			for index in 80 ..< 100 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		let beforeFile = try #require(movFiles.first { $0.lastPathComponent.contains("Before") })
+		let afterFile = try #require(movFiles.first { $0.lastPathComponent.contains("After") })
+		let validator = FFprobeValidator()
+		#expect(try await validator.probe(beforeFile).streams.first { $0.codecType == "video" }?.frameCount == 80)
+		#expect(try await validator.probe(afterFile).streams.first { $0.codecType == "video" }?.frameCount == 20)
+		#expect(try await validator.validateIntegrity(beforeFile))
+		#expect(try await validator.validateIntegrity(afterFile))
+	}
+
+	@Test
+	func outOfOrderBoundaryDeliveryCannotRegressItemIdentity() async throws {
+		let source = ControlledBoundaryFrameSource(bufferLimit: 16)
+		source.automaticallyDeliverBoundaries = false
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+		let dateCounter = Mutex<Int>(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+
+		await withDependencies {
+			$0.date = DateGenerator {
+				let offset = dateCounter.withLock { value -> Int in
+					defer { value += 1 }
+					return value
+				}
+				return baseDate.addingTimeInterval(Double(offset))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let videoConfig = VideoEncodingConfig(codec: .h264, quality: .constantMedium)
+			let audioConfig = AudioEncodingConfig()
+			let session = StreamSession(
+				connectionID: source.id,
+				frameSource: source,
+				activeItem: "Old",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+
+			await session.start()
+			for index in 0 ..< 3 {
+				source.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			_ = await session.infoPublisher.first {
+				($0.videoInfo?.lastTime ?? .zero) >= CMTime(value: 33, timescale: 30)
+			}
+
+			await session.update(
+				activeItem: "First",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingOutputMode: .separateFiles,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+			await session.update(
+				activeItem: "Second",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingOutputMode: .separateFiles,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+			let boundaries = source.boundaryIDs
+			#expect(boundaries.count == 2)
+			source.deliverBoundary(id: boundaries[1])
+			source.deliverBoundary(id: boundaries[0])
+			for index in 3 ..< 6 {
+				source.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			source.automaticallyDeliverBoundaries = true
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		#expect(movFiles.contains { $0.lastPathComponent.contains("Old") })
+		#expect(movFiles.contains { $0.lastPathComponent.contains("Second") })
+		#expect(!movFiles.contains { $0.lastPathComponent.contains("First") })
+	}
+
+	@Test
 	func infoPublisherPublishesDurationWhileRecording() async throws {
 		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -563,6 +951,122 @@ struct StreamSessionTests {
 		let result = try await FFprobeValidator().probe(m4aFile)
 		#expect(result.streams.contains { $0.codecType == "audio" && $0.codecName == "aac" })
 		#expect(try await FFprobeValidator().validateIntegrity(m4aFile))
+	}
+
+	@Test
+	func stopFlushesSubsecondPendingVideo() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingOutputMode: .combinedAudioVideo,
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+			for frameNumber in 0 ..< 10 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			while await session.pendingCombinedFrameCounts.video < 10 {
+				await Task.yield()
+			}
+
+			await session.stop()
+		}
+
+		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
+		let result = try await FFprobeValidator().probe(movFile)
+		#expect(result.streams.first { $0.codecType == "video" }?.frameCount == 10)
+		#expect(result.streams.contains { $0.codecType == "audio" } == false)
+		#expect(try await FFprobeValidator().validateIntegrity(movFile))
+	}
+
+	@Test
+	func chopFlushesSubsecondPendingVideo() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+		let dateCounter = Mutex(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+
+		await withDependencies {
+			$0.date = DateGenerator {
+				baseDate.addingTimeInterval(Double(dateCounter.withLock { counter in
+					defer { counter += 1 }
+					return counter
+				}))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingOutputMode: .combinedAudioVideo,
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+			for frameNumber in 0 ..< 5 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			while await session.pendingCombinedFrameCounts.video < 5 {
+				await Task.yield()
+			}
+
+			await session.chop()
+
+			for frameNumber in 30 ..< 40 {
+				mockSource.send(.audio(TestAudioFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber * 1600), timescale: 48000),
+				)))
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			_ = await session.infoPublisher.first {
+				$0.audioState == .recording &&
+					$0.videoState == .recording &&
+					($0.videoInfo?.lastTime ?? .zero) >= CMTime(value: 40, timescale: 30)
+			}
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		#expect(movFiles.count == 2)
+		var videoOnlyFrameCount: Int?
+		var combinedFileCount = 0
+		let validator = FFprobeValidator()
+		for movFile in movFiles {
+			let result = try await validator.probe(movFile)
+			if result.streams.contains(where: { $0.codecType == "audio" }) {
+				combinedFileCount += 1
+			} else {
+				videoOnlyFrameCount = result.streams.first { $0.codecType == "video" }?.frameCount
+			}
+			#expect(try await validator.validateIntegrity(movFile))
+		}
+		#expect(videoOnlyFrameCount == 5)
+		#expect(combinedFileCount == 1)
 	}
 
 	@Test
@@ -1618,6 +2122,146 @@ struct StreamSessionTests {
 
 enum TestError: Error {
 	case fileNotFound(extension: String, directory: URL)
+}
+
+private final class ControlledBoundaryFrameSource: BufferedFrameSource, @unchecked Sendable {
+	let id = ConnectionID.ndi(name: UUID().uuidString)
+	let hasAudio = false
+	let hasVideo = true
+	let firstDeliveryStarted = TestAsyncGate()
+	let firstDeliveryRelease = TestAsyncGate()
+	let secondDeliveryStarted = TestAsyncGate()
+	let secondDeliveryRelease = TestAsyncGate()
+
+	private struct State {
+		var onDrop: FrameSourceDropHandler?
+		var boundaryIDs: [UUID] = []
+		var automaticallyDeliverBoundaries = true
+		var pendingDrop: FrameSourceDrop?
+		var deliverySynchronizationCount = 0
+		var nextSequence: UInt64 = 1
+	}
+
+	private let state = Mutex(State())
+	private let stream: AsyncStream<FrameDelivery>
+	private let continuation: AsyncStream<FrameDelivery>.Continuation
+	private let gateFirstTwoDeliveries: Bool
+
+	init(bufferLimit: Int, gateFirstTwoDeliveries: Bool = false) {
+		(stream, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(bufferLimit))
+		self.gateFirstTwoDeliveries = gateFirstTwoDeliveries
+	}
+
+	var boundaryIDs: [UUID] {
+		state.withLock { $0.boundaryIDs }
+	}
+
+	var automaticallyDeliverBoundaries: Bool {
+		get { state.withLock { $0.automaticallyDeliverBoundaries } }
+		set { state.withLock { $0.automaticallyDeliverBoundaries = newValue } }
+	}
+
+	func frames() async -> any AsyncSequence<FrameDelivery, Never> {
+		await frames(bufferingPolicy: .recording, onDrop: nil)
+	}
+
+	func frames(
+		bufferingPolicy: FrameBufferingPolicy,
+		onDrop: FrameSourceDropHandler?,
+	) async -> any AsyncSequence<FrameDelivery, Never> {
+		state.withLock { $0.onDrop = onDrop }
+		return stream
+	}
+
+	func enqueueBoundary(id: UUID) async -> Bool {
+		let shouldDeliver = state.withLock { state in
+			state.boundaryIDs.append(id)
+			return state.automaticallyDeliverBoundaries
+		}
+		if shouldDeliver {
+			yield(.boundary(id), delayingDropCallback: false)
+		}
+		return true
+	}
+
+	func synchronizeFrameDelivery() async {
+		guard gateFirstTwoDeliveries else { return }
+		let delivery = state.withLock { state in
+			state.deliverySynchronizationCount += 1
+			return state.deliverySynchronizationCount
+		}
+		switch delivery {
+		case 1:
+			firstDeliveryStarted.open()
+			await firstDeliveryRelease.wait()
+		case 2:
+			secondDeliveryStarted.open()
+			await secondDeliveryRelease.wait()
+		default:
+			break
+		}
+	}
+
+	func send(_ frame: Frame, delayingDropCallback: Bool = false) {
+		yield(frame, delayingDropCallback: delayingDropCallback)
+	}
+
+	func deliverBoundary(id: UUID) {
+		yield(.boundary(id), delayingDropCallback: false)
+	}
+
+	func deliverPendingDrop() {
+		let (drop, handler) = state.withLock { state in
+			let drop = state.pendingDrop
+			state.pendingDrop = nil
+			return (drop, state.onDrop)
+		}
+		if let drop {
+			handler?(drop)
+		}
+	}
+
+	private func yield(_ frame: Frame, delayingDropCallback: Bool) {
+		let delivery = state.withLock { state -> FrameDelivery in
+			defer { state.nextSequence += 1 }
+			return FrameDelivery(sequence: state.nextSequence, frame: frame)
+		}
+		guard case let .dropped(droppedDelivery) = continuation.yield(delivery) else { return }
+		let drop = FrameSourceDrop(
+			media: droppedDelivery.frame.sourceDropMedia,
+			cause: .subscriberBuffer,
+			presentationTime: droppedDelivery.frame.presentationTime,
+			replacementSequence: delivery.sequence,
+		)
+		let handler = state.withLock { state -> FrameSourceDropHandler? in
+			if delayingDropCallback {
+				state.pendingDrop = drop
+				return nil
+			}
+			return state.onDrop
+		}
+		handler?(drop)
+	}
+}
+
+private final class TestAsyncGate: Sendable {
+	private let stream: AsyncStream<Void>
+	private let continuation: AsyncStream<Void>.Continuation
+
+	init() {
+		(stream, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
+	}
+
+	func wait() async {
+		for await _ in stream {
+			return
+		}
+	}
+
+	func open() {
+		continuation.yield()
+		continuation.finish()
+	}
 }
 
 private struct MissingSampleBufferVideoFrame: VideoFrame, @unchecked Sendable {

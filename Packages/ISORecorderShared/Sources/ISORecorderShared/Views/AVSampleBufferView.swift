@@ -88,9 +88,10 @@ struct AVSampleBufferView: CALayerRepresentable {
 
 			self.framesTask?.cancel()
 			self.framesTask = Task {
-				for await frame in frameSource.frames(bufferingPolicy: .lowLatency) {
-					switch frame {
-					case .audio:
+				let frames = await frameSource.frames(bufferingPolicy: .lowLatency)
+				for await delivery in frames {
+					switch delivery.frame {
+					case .audio, .boundary:
 						continue
 					case let .video(frame):
 						guard let sampleBuffer = frame.sampleBuffer else {

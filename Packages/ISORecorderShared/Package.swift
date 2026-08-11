@@ -25,7 +25,7 @@ let package = Package(
 		.package(url: "https://github.com/davbeck/swift-propresenter.git", revision: "7c934aecdeab0d0e330911fd8135f0e639777606"),
 //		.package(path: "../../../swift-propresenter"),
 
-		.package(url: "https://github.com/davbeck/swift-ndi.git", revision: "e140102d3c5e1d28bed59627ffaf76ee97808903"),
+		.package(url: "https://github.com/davbeck/swift-ndi.git", revision: "e9acc1443bf10d01e7750d5e505e309023de5847"),
 //		.package(path: "../../../swift-ndi"),
 	],
 	targets: [

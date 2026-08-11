@@ -52,8 +52,9 @@ final class FrameSourceAudioMeter {
 	}
 
 	func start() async {
-		for await frame in source.frames(bufferingPolicy: .lowLatency) {
-			await process(frame)
+		let frames = await source.frames(bufferingPolicy: .lowLatency)
+		for await delivery in frames {
+			await process(delivery.frame)
 		}
 	}
 
@@ -64,7 +65,7 @@ final class FrameSourceAudioMeter {
 	/// corresponding level update.
 	func process(_ frame: Frame) async {
 		switch frame {
-		case .video:
+		case .video, .boundary:
 			break
 		case let .audio(audioFrame):
 			guard let sampleBuffer = audioFrame.sampleBuffer else { return }

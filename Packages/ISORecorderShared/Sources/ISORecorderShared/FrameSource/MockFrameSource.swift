@@ -9,8 +9,7 @@ final class MockFrameSource: BufferedFrameSource {
 
 	private struct State: Sendable {
 		struct Subscription: Sendable {
-			var continuation: AsyncStream<Frame>.Continuation
-			var onDrop: FrameSourceDropHandler?
+			var buffer: FrameDeliveryBuffer
 		}
 
 		var subscriptions: [UUID: Subscription] = [:]
@@ -26,27 +25,27 @@ final class MockFrameSource: BufferedFrameSource {
 		self.hasVideo = hasVideo
 	}
 
-	func frames() -> any AsyncSequence<Frame, Never> {
-		frames(bufferingPolicy: .recording, onDrop: nil)
+	func frames() async -> any AsyncSequence<FrameDelivery, Never> {
+		await frames(bufferingPolicy: .recording, onDrop: nil)
 	}
 
 	func frames(
 		bufferingPolicy: FrameBufferingPolicy,
 		onDrop: FrameSourceDropHandler?,
-	) -> any AsyncSequence<Frame, Never> {
+	) async -> any AsyncSequence<FrameDelivery, Never> {
 		let id = UUID()
-		let (stream, continuation) = AsyncStream<Frame>.makeStream(
-			bufferingPolicy: bufferingPolicy.asyncStreamPolicy,
+		let buffer = FrameDeliveryBuffer(
+			bufferingPolicy: bufferingPolicy,
+			onDrop: onDrop,
+			onTermination: { _ in
+				self.state.withLock {
+					$0.subscriptions[id] = nil
+				}
+			},
 		)
 
-		continuation.onTermination = { _ in
-			self.state.withLock {
-				$0.subscriptions[id] = nil
-			}
-		}
-
 		let subscriberWaiters = state.withLock {
-			$0.subscriptions[id] = .init(continuation: continuation, onDrop: onDrop)
+			$0.subscriptions[id] = .init(buffer: buffer)
 
 			let waiters = $0.subscriberWaiters
 			$0.subscriberWaiters.removeAll()
@@ -56,7 +55,7 @@ final class MockFrameSource: BufferedFrameSource {
 			waiter.resume()
 		}
 
-		return stream
+		return buffer.stream
 	}
 
 	func waitForSubscriber() async {
@@ -78,31 +77,43 @@ final class MockFrameSource: BufferedFrameSource {
 	}
 
 	func finish() {
-		let subscriptions = state.withLock { Array($0.subscriptions.values) }
+		let subscriptions = state.withLock { state in
+			let subscriptions = Array(state.subscriptions.values)
+			state.subscriptions.removeAll()
+			return subscriptions
+		}
 		for subscription in subscriptions {
-			subscription.continuation.finish()
+			subscription.buffer.finish()
 		}
 	}
 
 	func send(_ frame: Frame) {
-		state.withLock {
-			for subscription in $0.subscriptions.values {
-				if case let .dropped(droppedFrame) = subscription.continuation.yield(frame) {
-					subscription.onDrop?(FrameSourceDrop(
-						media: droppedFrame.sourceDropMedia,
-						cause: .subscriberBuffer,
-						presentationTime: droppedFrame.presentationTime,
-					))
-				}
-			}
+		let subscriptions = state.withLock { Array($0.subscriptions.values) }
+		for subscription in subscriptions {
+			subscription.buffer.yield(frame)
 		}
 	}
 
 	func send(drop: FrameSourceDrop) {
-		state.withLock {
-			for subscription in $0.subscriptions.values {
-				subscription.onDrop?(drop)
+		let subscriptions = state.withLock { Array($0.subscriptions.values) }
+		for subscription in subscriptions {
+			subscription.buffer.report(drop)
+		}
+	}
+
+	func enqueueBoundary(id: UUID) async -> Bool {
+		let subscriptions = state.withLock { Array($0.subscriptions.values) }
+		return subscriptions.reduce(into: false) { delivered, subscription in
+			if subscription.buffer.yield(.boundary(id)) {
+				delivered = true
 			}
+		}
+	}
+
+	func synchronizeFrameDelivery() async {
+		let subscriptions = state.withLock { Array($0.subscriptions.values) }
+		for subscription in subscriptions {
+			subscription.buffer.synchronizeDelivery()
 		}
 	}
 

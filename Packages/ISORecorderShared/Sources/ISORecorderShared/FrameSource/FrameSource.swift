@@ -2,10 +2,22 @@ import AVFoundation
 import CoreMedia
 import Dependencies
 import NDI
+import Synchronization
 
 public enum Frame: Sendable {
 	case audio(AudioFrame)
 	case video(VideoFrame)
+	case boundary(UUID)
+}
+
+public struct FrameDelivery: Sendable {
+	public let sequence: UInt64
+	public let frame: Frame
+
+	public init(sequence: UInt64, frame: Frame) {
+		self.sequence = sequence
+		self.frame = frame
+	}
 }
 
 enum FrameBufferingPolicy: Equatable, Sendable {
@@ -20,7 +32,7 @@ enum FrameBufferingPolicy: Equatable, Sendable {
 	static let recording: Self = .bufferingNewest(240)
 	static let lowLatency: Self = .bufferingNewest(1)
 
-	var asyncStreamPolicy: AsyncStream<Frame>.Continuation.BufferingPolicy {
+	var asyncStreamPolicy: AsyncStream<FrameDelivery>.Continuation.BufferingPolicy {
 		switch self {
 		case let .bufferingNewest(limit):
 			precondition(limit > 0, "A frame buffer must hold at least one frame")
@@ -33,6 +45,7 @@ struct FrameSourceDrop: Equatable, Sendable {
 	enum Media: Equatable, Sendable {
 		case audio
 		case video
+		case boundary(UUID)
 	}
 
 	enum Cause: Equatable, Sendable {
@@ -47,6 +60,9 @@ struct FrameSourceDrop: Equatable, Sendable {
 	var media: Media
 	var cause: Cause
 	var presentationTime: CMTime?
+	/// The sequence of the incoming delivery that evicted this frame from a
+	/// subscriber buffer. Non-buffer drops do not have a replacement delivery.
+	var replacementSequence: UInt64?
 }
 
 typealias FrameSourceDropHandler = @Sendable (FrameSourceDrop) -> Void
@@ -71,9 +87,15 @@ public protocol FrameSource: Sendable, Identifiable {
 
 	var hasVideo: Bool { get }
 
-	func frames() -> any AsyncSequence<Frame, Never>
+	func frames() async -> any AsyncSequence<FrameDelivery, Never>
 
 	func update(formatConfig: AVDeviceFormatConfig) async
+
+	func enqueueBoundary(id: UUID) async -> Bool
+
+	/// Waits until source-side delivery bookkeeping for previously yielded frames
+	/// (including buffer-drop callbacks) has completed.
+	func synchronizeFrameDelivery() async
 }
 
 /// A source that can tailor buffering and report drops for each subscriber.
@@ -85,23 +107,99 @@ protocol BufferedFrameSource: FrameSource {
 	func frames(
 		bufferingPolicy: FrameBufferingPolicy,
 		onDrop: FrameSourceDropHandler?,
-	) -> any AsyncSequence<Frame, Never>
+	) async -> any AsyncSequence<FrameDelivery, Never>
 }
 
 public extension FrameSource {
 	func update(formatConfig: AVDeviceFormatConfig) async {}
+
+	func enqueueBoundary(id: UUID) async -> Bool { false }
+
+	func synchronizeFrameDelivery() async {}
 }
 
 extension FrameSource {
 	func frames(
 		bufferingPolicy: FrameBufferingPolicy,
 		onDrop: FrameSourceDropHandler? = nil,
-	) -> any AsyncSequence<Frame, Never> {
+	) async -> any AsyncSequence<FrameDelivery, Never> {
 		guard let source = self as? any BufferedFrameSource else {
-			return frames()
+			return await frames()
 		}
 
-		return source.frames(bufferingPolicy: bufferingPolicy, onDrop: onDrop)
+		return await source.frames(bufferingPolicy: bufferingPolicy, onDrop: onDrop)
+	}
+}
+
+/// A single subscriber's bounded, sequenced delivery buffer.
+///
+/// Keeping sequence assignment and eviction reporting together ensures that a
+/// dropped boundary can identify the exact delivery that replaced it.
+final class FrameDeliveryBuffer: @unchecked Sendable {
+	private struct State: Sendable {
+		var continuation: AsyncStream<FrameDelivery>.Continuation
+		var nextSequence: UInt64 = 1
+		var onDrop: FrameSourceDropHandler?
+	}
+
+	let stream: AsyncStream<FrameDelivery>
+	private let state: Mutex<State>
+
+	init(
+		bufferingPolicy: FrameBufferingPolicy,
+		onDrop: FrameSourceDropHandler?,
+		onTermination: @escaping @Sendable (AsyncStream<FrameDelivery>.Continuation.Termination) -> Void,
+	) {
+		let (stream, continuation) = AsyncStream.makeStream(
+			of: FrameDelivery.self,
+			bufferingPolicy: bufferingPolicy.asyncStreamPolicy,
+		)
+		self.stream = stream
+		self.state = Mutex(State(continuation: continuation, onDrop: onDrop))
+		continuation.onTermination = onTermination
+	}
+
+	/// Returns whether the stream still had a subscriber for this delivery.
+	@discardableResult
+	func yield(_ frame: Frame) -> Bool {
+		state.withLock { state in
+			let delivery = FrameDelivery(sequence: state.nextSequence, frame: frame)
+			state.nextSequence += 1
+
+			switch state.continuation.yield(delivery) {
+			case .enqueued:
+				return true
+			case let .dropped(droppedDelivery):
+				state.onDrop?(FrameSourceDrop(
+					media: droppedDelivery.frame.sourceDropMedia,
+					cause: .subscriberBuffer,
+					presentationTime: droppedDelivery.frame.presentationTime,
+					replacementSequence: delivery.sequence,
+				))
+				return true
+			case .terminated:
+				return false
+			@unknown default:
+				return false
+			}
+		}
+	}
+
+	func finish() {
+		state.withLock {
+			$0.continuation.finish()
+		}
+	}
+
+	func report(_ drop: FrameSourceDrop) {
+		state.withLock {
+			$0.onDrop?(drop)
+		}
+	}
+
+	/// Waits for an in-progress yield and its synchronous drop callback.
+	func synchronizeDelivery() {
+		state.withLock { _ in }
 	}
 }
 
@@ -112,6 +210,8 @@ extension Frame {
 			return .audio
 		case .video:
 			return .video
+		case let .boundary(id):
+			return .boundary(id)
 		}
 	}
 
@@ -123,6 +223,8 @@ extension Frame {
 			return nil
 		case let .video(frame):
 			return frame.presentationTime
+		case .boundary:
+			return nil
 		}
 	}
 }
