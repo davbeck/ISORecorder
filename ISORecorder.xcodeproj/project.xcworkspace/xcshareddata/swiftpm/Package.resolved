@@ -114,7 +114,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-ndi.git",
       "state" : {
-        "revision" : "2fcbd2cccff7d1bfe7bd9dbf9a5dcf2f6cb7b55b"
+        "revision" : "e140102d3c5e1d28bed59627ffaf76ee97808903"
       }
     },
     {
@@ -140,7 +140,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-propresenter.git",
       "state" : {
-        "revision" : "e53b3255d1d04ae9cbcff99511c124ba65d3f240"
+        "revision" : "4f572c5d67b83b13393326b742f74e9149e09a9c"
       }
     },
     {
