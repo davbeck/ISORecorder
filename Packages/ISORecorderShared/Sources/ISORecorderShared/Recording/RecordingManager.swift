@@ -36,6 +36,73 @@ extension RecordingManagerProtocol {
 }
 
 @MainActor
+final class RecorderCommandQueue<Recorder: AnyObject & Sendable> {
+	private struct Entry {
+		var tail: Task<Void, Never>
+		var isFinishing: Bool
+	}
+
+	private var entries: [ObjectIdentifier: Entry] = [:]
+
+	nonisolated init() {}
+
+	@discardableResult
+	func enqueue(
+		for recorder: Recorder,
+		operation: @escaping @Sendable (Recorder) async -> Void,
+	) -> Task<Void, Never>? {
+		let id = ObjectIdentifier(recorder)
+		guard entries[id]?.isFinishing != true else { return nil }
+
+		return append(
+			to: recorder,
+			id: id,
+			isFinishing: false,
+			operation: operation,
+		)
+	}
+
+	@discardableResult
+	func finish(
+		_ recorder: Recorder,
+		operation: @escaping @Sendable (Recorder) async -> Void,
+	) -> Task<Void, Never> {
+		let id = ObjectIdentifier(recorder)
+		if let entry = entries[id], entry.isFinishing {
+			return entry.tail
+		}
+
+		return append(
+			to: recorder,
+			id: id,
+			isFinishing: true,
+			operation: operation,
+		)
+	}
+
+	func remove(_ recorder: Recorder) {
+		let id = ObjectIdentifier(recorder)
+		guard entries[id]?.isFinishing == true else { return }
+		entries[id] = nil
+	}
+
+	private func append(
+		to recorder: Recorder,
+		id: ObjectIdentifier,
+		isFinishing: Bool,
+		operation: @escaping @Sendable (Recorder) async -> Void,
+	) -> Task<Void, Never> {
+		let previousTask = entries[id]?.tail
+		let task = Task {
+			await previousTask?.value
+			await operation(recorder)
+		}
+		entries[id] = Entry(tail: task, isFinishing: isFinishing)
+		return task
+	}
+}
+
+@MainActor
 @Observable
 final class RecordingManager: RecordingManagerProtocol {
 	@ObservationIgnored
@@ -93,6 +160,8 @@ final class RecordingManager: RecordingManagerProtocol {
 	private var unavailableSourcesTask: Task<Void, Never>?
 	@ObservationIgnored
 	private var recorderStopTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+	@ObservationIgnored
+	private let recorderCommands = RecorderCommandQueue<StreamSession>()
 
 	static let recordingDirectoryRefreshInterval: Duration = .seconds(5)
 	static let unavailableSourceRefreshInterval: Duration = .seconds(2)
@@ -272,6 +341,7 @@ final class RecordingManager: RecordingManagerProtocol {
 		if isActive {
 			let sources = sources
 			let recordingDirectory = recordingDirectory
+			let activeItemID = choppingItemID
 
 			// stop and remove recorders no longer being tracked
 			for (sourceID, recorder) in recorders {
@@ -296,14 +366,14 @@ final class RecordingManager: RecordingManagerProtocol {
 				.joined(separator: " ")
 
 				if let recorder = recorders[source.id] {
-					Task {
+					recorderCommands.enqueue(for: recorder) { recorder in
 						await recorder.update(
 							activeItem: activeItem,
 							videoEncodingConfig: source.videoEncodingConfig,
 							audioEncodingConfig: source.audioEncodingConfig,
 							recordingOutputMode: source.recordingOutputMode,
 							recordingDirectory: recordingDirectory,
-							activeItemID: choppingItemID,
+							activeItemID: activeItemID,
 						)
 					}
 				} else {
@@ -315,11 +385,11 @@ final class RecordingManager: RecordingManagerProtocol {
 						audioEncodingConfig: source.audioEncodingConfig,
 						recordingOutputMode: source.recordingOutputMode,
 						recordingDirectory: recordingDirectory,
-						activeItemID: choppingItemID,
+						activeItemID: activeItemID,
 					)
 					recorders[source.id] = recorder
 
-					Task {
+					recorderCommands.enqueue(for: recorder) { recorder in
 						await recorder.start()
 					}
 				}
@@ -337,8 +407,12 @@ final class RecordingManager: RecordingManagerProtocol {
 		let id = ObjectIdentifier(recorder)
 		guard recorderStopTasks[id] == nil else { return }
 
-		recorderStopTasks[id] = Task {
+		let stopTask = recorderCommands.finish(recorder) { recorder in
 			await recorder.stop()
+		}
+		recorderStopTasks[id] = Task {
+			await stopTask.value
+			recorderCommands.remove(recorder)
 			self.recorderDidStop(id: id)
 		}
 	}
@@ -388,7 +462,7 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	func chop() {
 		for (_, recorder) in recorders {
-			Task {
+			recorderCommands.enqueue(for: recorder) { recorder in
 				await recorder.chop()
 			}
 		}

@@ -138,6 +138,66 @@ struct RecordingManagerTests {
 	}
 
 	@Test
+	func recorderCommandsPreserveUpdateChopUpdateOrder() async throws {
+		let queue = RecorderCommandQueue<RecorderCommandTarget>()
+		let recorder = RecorderCommandTarget()
+		let events = LockIsolated<[RecorderCommandEvent]>([])
+		let firstUpdateStarted = RecordingManagerTestGate()
+		let firstUpdateRelease = RecordingManagerTestGate()
+
+		queue.enqueue(for: recorder) { _ in
+			events.withValue { $0.append(.update(1)) }
+			await firstUpdateStarted.open()
+			await firstUpdateRelease.wait()
+		}
+		queue.enqueue(for: recorder) { _ in
+			events.withValue { $0.append(.chop) }
+		}
+		let finalTask = try #require(queue.enqueue(for: recorder) { _ in
+			events.withValue { $0.append(.update(2)) }
+		})
+
+		await firstUpdateStarted.wait()
+		await Task.megaYield()
+		expectNoDifference(events.value, [.update(1)])
+
+		await firstUpdateRelease.open()
+		await finalTask.value
+		expectNoDifference(events.value, [.update(1), .chop, .update(2)])
+	}
+
+	@Test
+	func finishingRecorderDrainsCommandsAndRejectsNewCommands() async {
+		let queue = RecorderCommandQueue<RecorderCommandTarget>()
+		let recorder = RecorderCommandTarget()
+		let events = LockIsolated<[RecorderCommandEvent]>([])
+		let updateStarted = RecordingManagerTestGate()
+		let updateRelease = RecordingManagerTestGate()
+
+		queue.enqueue(for: recorder) { _ in
+			events.withValue { $0.append(.update(1)) }
+			await updateStarted.open()
+			await updateRelease.wait()
+		}
+		let finishTask = queue.finish(recorder) { _ in
+			events.withValue { $0.append(.stop) }
+		}
+		let rejectedTask = queue.enqueue(for: recorder) { _ in
+			events.withValue { $0.append(.update(2)) }
+		}
+
+		#expect(rejectedTask == nil)
+		await updateStarted.wait()
+		await Task.megaYield()
+		expectNoDifference(events.value, [.update(1)])
+
+		await updateRelease.open()
+		await finishTask.value
+		expectNoDifference(events.value, [.update(1), .stop])
+		queue.remove(recorder)
+	}
+
+	@Test
 	func sourcesReturnsEmptyWhenNoSourcesConfigured() {
 		$configuration.withLock {
 			$0.sources = []
@@ -712,6 +772,36 @@ struct RecordingManagerTests {
 				$0.proPresenter.chopOnItem = true
 			}
 			#expect(manager.choppingItemID == mock.currentItemID)
+		}
+	}
+}
+
+private actor RecorderCommandTarget {}
+
+private enum RecorderCommandEvent: Equatable, Sendable {
+	case update(Int)
+	case chop
+	case stop
+}
+
+private actor RecordingManagerTestGate {
+	private var isOpen = false
+	private var waiters: [CheckedContinuation<Void, Never>] = []
+
+	func wait() async {
+		guard !isOpen else { return }
+		await withCheckedContinuation { continuation in
+			waiters.append(continuation)
+		}
+	}
+
+	func open() {
+		guard !isOpen else { return }
+		isOpen = true
+		let waiters = self.waiters
+		self.waiters.removeAll()
+		for waiter in waiters {
+			waiter.resume()
 		}
 	}
 }
