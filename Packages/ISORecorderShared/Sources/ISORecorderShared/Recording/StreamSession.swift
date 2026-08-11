@@ -8,6 +8,7 @@ import IssueReporting
 import Metal
 import NDI
 import Sharing
+import Synchronization
 import VideoToolbox
 
 public actor StreamSession {
@@ -82,6 +83,7 @@ public actor StreamSession {
 	private var lastAppendedAudioEndTime: CMTime?
 	private var receivedAudioSinceHealthCheck = false
 	private var receivedVideoSinceHealthCheck = false
+	private nonisolated let sourceDropAccumulator = SourceDropAccumulator()
 
 	private var infoContinuations: [UUID: AsyncStream<StreamSessionInfo>.Continuation] = [:]
 
@@ -155,10 +157,14 @@ public actor StreamSession {
 		let hasVideoGaps = info.hasVideoGaps
 		let hasAudioGaps = info.hasAudioGaps
 		let wasInterrupted = info.wasInterrupted
+		let droppedVideoFrameCount = info.droppedVideoFrameCount
+		let droppedAudioFrameCount = info.droppedAudioFrameCount
 		info = .init()
 		info.hasVideoGaps = hasVideoGaps
 		info.hasAudioGaps = hasAudioGaps
 		info.wasInterrupted = wasInterrupted
+		info.droppedVideoFrameCount = droppedVideoFrameCount
+		info.droppedAudioFrameCount = droppedAudioFrameCount
 		lastAppendedVideoPresentationTime = nil
 		lastAppendedVideoEndTime = nil
 		lastAppendedAudioPresentationTime = nil
@@ -311,12 +317,14 @@ public actor StreamSession {
 	}
 
 	private func completeStop() async {
+		applyAccumulatedSourceDrops()
 		closeCurrentWriterSessions()
 		await waitForWriterFinalizations()
 		lifecycle = .stopped
 	}
 
 	private func checkSourceHealth() {
+		applyAccumulatedSourceDrops()
 		var didChange = false
 
 		if frameSource.hasAudio {
@@ -437,21 +445,28 @@ public actor StreamSession {
 		var started: CheckedContinuation<Void, Never>? = started
 		defer {
 			started?.resume()
+			applyAccumulatedSourceDrops()
 			closeCurrentWriterSessions()
 		}
 
 		while !Task.isCancelled {
-			let frames = frameSource.frames()
+			let accumulator = sourceDropAccumulator
+			let frames = frameSource.frames(
+				bufferingPolicy: .recording,
+				onDrop: { drop in accumulator.record(drop) },
+			)
 
 			started?.resume()
 			started = nil
 
 			for await frame in frames {
+				applyAccumulatedSourceDrops()
 				switch frame {
 				case let .audio(frame):
 					do {
 						guard let sampleBuffer = frame.sampleBuffer else {
-							fatalError("could not create ndi sample buffer")
+							log.error("Could not create an audio sample buffer; dropping the frame")
+							recordDroppedFrame(media: .audio)
 							continue
 						}
 
@@ -514,7 +529,8 @@ public actor StreamSession {
 						}
 
 						guard let sampleBuffer = frame.sampleBuffer else {
-							fatalError("could not create ndi sample buffer")
+							log.error("Could not create a video sample buffer; dropping the frame")
+							recordDroppedFrame(media: .video)
 							continue
 						}
 
@@ -562,6 +578,35 @@ public actor StreamSession {
 
 			publishInfo()
 		}
+	}
+
+	private func applyAccumulatedSourceDrops() {
+		let counts = sourceDropAccumulator.take()
+		guard counts.audio > 0 || counts.video > 0 else { return }
+
+		if counts.audio > 0 {
+			info.droppedAudioFrameCount += counts.audio
+			info.hasAudioGaps = true
+		}
+		if counts.video > 0 {
+			info.droppedVideoFrameCount += counts.video
+			info.hasVideoGaps = true
+		}
+		info.wasInterrupted = true
+		publishInfo()
+	}
+
+	private func recordDroppedFrame(media: FrameSourceDrop.Media) {
+		switch media {
+		case .audio:
+			info.droppedAudioFrameCount += 1
+			info.hasAudioGaps = true
+		case .video:
+			info.droppedVideoFrameCount += 1
+			info.hasVideoGaps = true
+		}
+		info.wasInterrupted = true
+		publishInfo()
 	}
 
 	private func appendCombinedAudio(_ frame: PendingAudioFrame) async throws {
@@ -701,6 +746,34 @@ private func frameRate(for frameDuration: CMTime) -> Double? {
 private enum RecordingTrack {
 	case audio
 	case video
+}
+
+private final class SourceDropAccumulator: Sendable {
+	struct Counts: Sendable {
+		var audio = 0
+		var video = 0
+	}
+
+	private let counts = Mutex(Counts())
+
+	func record(_ drop: FrameSourceDrop) {
+		counts.withLock { counts in
+			switch drop.media {
+			case .audio:
+				counts.audio += 1
+			case .video:
+				counts.video += 1
+			}
+		}
+	}
+
+	func take() -> Counts {
+		counts.withLock { counts in
+			let result = counts
+			counts = .init()
+			return result
+		}
+	}
 }
 
 private struct PendingAudioFrame {

@@ -284,6 +284,57 @@ struct StreamSessionTests {
 	}
 
 	@Test
+	func sourceDropsAndConversionFailuresDoNotStopRecording() async throws {
+		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+
+			mockSource.send(drop: FrameSourceDrop(
+				media: .video,
+				cause: .capture,
+				presentationTime: CMTime(value: 30, timescale: 30),
+			))
+			mockSource.send(.video(MissingSampleBufferVideoFrame(
+				presentationTime: CMTime(value: 31, timescale: 30),
+			)))
+			for frameNumber in 32 ... 34 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+
+			let info = await session.infoPublisher.first {
+				$0.droppedVideoFrameCount == 2 && $0.videoState == .recording
+			}
+			#expect(info?.hasVideoGaps == true)
+			#expect(info?.wasInterrupted == true)
+
+			await session.stop()
+		}
+
+		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
+		let result = try await FFprobeValidator().probe(movFile)
+		#expect(result.streams.first { $0.codecType == "video" }?.frameCount == 3)
+		#expect(try await FFprobeValidator().validateIntegrity(movFile))
+	}
+
+	@Test
 	func infoPublisherReportsAudioGaps() async throws {
 		let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -1349,4 +1400,11 @@ struct StreamSessionTests {
 
 enum TestError: Error {
 	case fileNotFound(extension: String, directory: URL)
+}
+
+private struct MissingSampleBufferVideoFrame: VideoFrame, @unchecked Sendable {
+	var presentationTime: CMTime
+	var duration = CMTime(value: 1, timescale: 30)
+	var resolution = CGSize(width: 320, height: 180)
+	var sampleBuffer: CMSampleBuffer? { nil }
 }

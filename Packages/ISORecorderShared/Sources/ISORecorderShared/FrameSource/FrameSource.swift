@@ -18,6 +18,7 @@ enum FrameBufferingPolicy: Equatable, Sendable {
 	case bufferingNewest(Int)
 
 	static let recording: Self = .bufferingNewest(240)
+	static let lowLatency: Self = .bufferingNewest(1)
 
 	var asyncStreamPolicy: AsyncStream<Frame>.Continuation.BufferingPolicy {
 		switch self {
@@ -39,6 +40,8 @@ struct FrameSourceDrop: Equatable, Sendable {
 		case capture
 		/// A subscriber did not consume frames before its bounded buffer filled.
 		case subscriberBuffer
+		/// A received source frame could not be converted into a sample buffer.
+		case conversion
 	}
 
 	var media: Media

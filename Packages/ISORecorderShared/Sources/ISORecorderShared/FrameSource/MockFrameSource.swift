@@ -1,15 +1,19 @@
 import Foundation
 import Synchronization
 
-final class MockFrameSource: FrameSource {
+final class MockFrameSource: BufferedFrameSource {
 	let id: ConnectionID
 
 	let hasAudio: Bool
 	let hasVideo: Bool
 
 	private struct State: Sendable {
-		var lastVideoFrame: Frame?
-		var continuations: [UUID: AsyncStream<Frame>.Continuation] = [:]
+		struct Subscription: Sendable {
+			var continuation: AsyncStream<Frame>.Continuation
+			var onDrop: FrameSourceDropHandler?
+		}
+
+		var subscriptions: [UUID: Subscription] = [:]
 		var subscriberWaiters: [CheckedContinuation<Void, Never>] = []
 		var formatConfigs: [AVDeviceFormatConfig] = []
 	}
@@ -23,21 +27,26 @@ final class MockFrameSource: FrameSource {
 	}
 
 	func frames() -> any AsyncSequence<Frame, Never> {
+		frames(bufferingPolicy: .recording, onDrop: nil)
+	}
+
+	func frames(
+		bufferingPolicy: FrameBufferingPolicy,
+		onDrop: FrameSourceDropHandler?,
+	) -> any AsyncSequence<Frame, Never> {
 		let id = UUID()
-		let (stream, continuation) = AsyncStream<Frame>.makeStream()
+		let (stream, continuation) = AsyncStream<Frame>.makeStream(
+			bufferingPolicy: bufferingPolicy.asyncStreamPolicy,
+		)
 
 		continuation.onTermination = { _ in
 			self.state.withLock {
-				$0.continuations[id] = nil
+				$0.subscriptions[id] = nil
 			}
 		}
 
 		let subscriberWaiters = state.withLock {
-			$0.continuations[id] = continuation
-
-			if let lastVideoFrame = $0.lastVideoFrame {
-				continuation.yield(lastVideoFrame)
-			}
+			$0.subscriptions[id] = .init(continuation: continuation, onDrop: onDrop)
 
 			let waiters = $0.subscriberWaiters
 			$0.subscriberWaiters.removeAll()
@@ -51,13 +60,13 @@ final class MockFrameSource: FrameSource {
 	}
 
 	func waitForSubscriber() async {
-		if state.withLock({ !$0.continuations.isEmpty }) {
+		if state.withLock({ !$0.subscriptions.isEmpty }) {
 			return
 		}
 
 		await withCheckedContinuation { waiter in
 			let shouldResume = state.withLock { state in
-				guard state.continuations.isEmpty else { return true }
+				guard state.subscriptions.isEmpty else { return true }
 				state.subscriberWaiters.append(waiter)
 				return false
 			}
@@ -69,23 +78,30 @@ final class MockFrameSource: FrameSource {
 	}
 
 	func finish() {
-		let continuations = state.withLock { Array($0.continuations.values) }
-		for continuation in continuations {
-			continuation.finish()
+		let subscriptions = state.withLock { Array($0.subscriptions.values) }
+		for subscription in subscriptions {
+			subscription.continuation.finish()
 		}
 	}
 
 	func send(_ frame: Frame) {
 		state.withLock {
-			switch frame {
-			case .video:
-				$0.lastVideoFrame = frame
-			case .audio:
-				break
+			for subscription in $0.subscriptions.values {
+				if case let .dropped(droppedFrame) = subscription.continuation.yield(frame) {
+					subscription.onDrop?(FrameSourceDrop(
+						media: droppedFrame.sourceDropMedia,
+						cause: .subscriberBuffer,
+						presentationTime: droppedFrame.presentationTime,
+					))
+				}
 			}
+		}
+	}
 
-			for continuation in $0.continuations.values {
-				continuation.yield(frame)
+	func send(drop: FrameSourceDrop) {
+		state.withLock {
+			for subscription in $0.subscriptions.values {
+				subscription.onDrop?(drop)
 			}
 		}
 	}

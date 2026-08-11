@@ -20,6 +20,8 @@ struct StreamSessionInfo {
 	var hasVideoGaps = false
 	var hasAudioGaps = false
 	var wasInterrupted = false
+	var droppedVideoFrameCount = 0
+	var droppedAudioFrameCount = 0
 
 	init() {}
 

@@ -52,7 +52,7 @@ final class FrameSourceAudioMeter {
 	}
 
 	func start() async {
-		for await frame in source.frames() {
+		for await frame in source.frames(bufferingPolicy: .lowLatency) {
 			await process(frame)
 		}
 	}

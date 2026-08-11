@@ -1,7 +1,7 @@
 import CoreMedia
 import NDI
 
-struct NDIFrameSource: FrameSource {
+struct NDIFrameSource: BufferedFrameSource {
 	@Feature(.ndiAudio) var ndiAudioEnabled
 
 	let id: ConnectionID
@@ -13,21 +13,35 @@ struct NDIFrameSource: FrameSource {
 	}
 
 	func frames() -> any AsyncSequence<Frame, Never> {
-		player.frames()
-			.compactMap { frame in
-				switch frame {
-				case let .video(frame):
-					return Frame.video(frame)
-				case let .audio(frame):
-					if ndiAudioEnabled {
-						return Frame.audio(frame)
-					} else {
-						return nil
-					}
-				default:
+		frames(bufferingPolicy: .recording, onDrop: nil)
+	}
+
+	func frames(
+		bufferingPolicy: FrameBufferingPolicy,
+		onDrop: FrameSourceDropHandler?,
+	) -> any AsyncSequence<Frame, Never> {
+		let isAudioEnabled = ndiAudioEnabled
+		return player.frames(
+			bufferingPolicy: bufferingPolicy.ndiPolicy,
+			onDroppedFrame: { frame in
+				guard let drop = frame.sourceDrop(isAudioEnabled: isAudioEnabled) else { return }
+				onDrop?(drop)
+			},
+		)
+		.compactMap { frame in
+			switch frame {
+			case let .video(frame):
+				return Frame.video(frame)
+			case let .audio(frame):
+				if isAudioEnabled {
+					return Frame.audio(frame)
+				} else {
 					return nil
 				}
+			default:
+				return nil
 			}
+		}
 	}
 
 	var sourceName: String {
@@ -44,6 +58,36 @@ struct NDIFrameSource: FrameSource {
 
 	var hasVideo: Bool {
 		true
+	}
+}
+
+private extension FrameBufferingPolicy {
+	var ndiPolicy: NDIFrameBufferingPolicy {
+		switch self {
+		case let .bufferingNewest(limit):
+			.bufferingNewest(limit)
+		}
+	}
+}
+
+private extension NDIReceivedFrame {
+	func sourceDrop(isAudioEnabled: Bool) -> FrameSourceDrop? {
+		switch self {
+		case let .video(frame):
+			FrameSourceDrop(
+				media: .video,
+				cause: .subscriberBuffer,
+				presentationTime: frame.presentationTime,
+			)
+		case .audio where isAudioEnabled:
+			FrameSourceDrop(
+				media: .audio,
+				cause: .subscriberBuffer,
+				presentationTime: nil,
+			)
+		default:
+			nil
+		}
 	}
 }
 

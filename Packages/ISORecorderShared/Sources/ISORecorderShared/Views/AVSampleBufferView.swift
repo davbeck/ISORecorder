@@ -88,7 +88,7 @@ struct AVSampleBufferView: CALayerRepresentable {
 
 			self.framesTask?.cancel()
 			self.framesTask = Task {
-				for await frame in frameSource.frames() {
+				for await frame in frameSource.frames(bufferingPolicy: .lowLatency) {
 					switch frame {
 					case .audio:
 						continue
