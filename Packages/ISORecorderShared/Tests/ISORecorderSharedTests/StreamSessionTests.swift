@@ -91,6 +91,10 @@ struct StreamSessionTests {
 			)
 			#expect(writer.assetWriter.initialMovieFragmentInterval == CMTime(seconds: 10, preferredTimescale: 30))
 			#expect(writer.assetWriter.movieFragmentInterval == CMTime(seconds: 10, preferredTimescale: 30))
+			#expect(writer.outputURL.pathExtension == "mov")
+			#expect(writer.workingURL.pathExtension == "partial")
+			#expect(writer.assetWriter.outputURL == writer.workingURL)
+			#expect(!FileManager.default.fileExists(atPath: writer.outputURL.path))
 
 			for index in 0 ..< 3 {
 				let frame = TestVideoFrame(
@@ -102,11 +106,51 @@ struct StreamSessionTests {
 			try await writer.finish(at: CMTime(value: 33, timescale: 30))
 
 			#expect(writer.assetWriter.status == .completed)
+			#expect(FileManager.default.fileExists(atPath: writer.outputURL.path))
+			#expect(!FileManager.default.fileExists(atPath: writer.workingURL.path))
 		}
 
 		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
 		let validator = FFprobeValidator()
 		#expect(try await validator.validateIntegrity(movFile))
+	}
+
+	@Test
+	func completedRecordingRemainsQuarantinedWhenPublishingFails() async throws {
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		let workingURL = try await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let writer = try VideoWriterSession(
+				startTime: CMTime(value: 30, timescale: 30),
+				name: "Quarantine",
+				size: CGSize(width: 320, height: 180),
+				expectedFrameRate: 30,
+				encodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				recordingDirectory: localTempDir,
+			)
+			for index in 0 ..< 3 {
+				let frame = TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)
+				try await writer.appendVideo(#require(frame.sampleBuffer))
+			}
+
+			try Data().write(to: writer.outputURL)
+			do {
+				try await writer.finish(at: CMTime(value: 33, timescale: 30))
+				Issue.record("Expected the existing destination to prevent publishing")
+			} catch {}
+			#expect(writer.assetWriter.status == .completed)
+			return writer.workingURL
+		}
+
+		#expect(FileManager.default.fileExists(atPath: workingURL.path))
+		#expect(try await FFprobeValidator().validateIntegrity(workingURL))
 	}
 
 	// MARK: - Audio Format Tests

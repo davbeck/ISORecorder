@@ -22,6 +22,7 @@ struct StreamSessionInfo {
 	var wasInterrupted = false
 	var droppedVideoFrameCount = 0
 	var droppedAudioFrameCount = 0
+	var finalizationFailureCount = 0
 
 	init() {}
 

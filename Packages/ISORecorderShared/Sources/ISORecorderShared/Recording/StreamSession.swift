@@ -162,12 +162,14 @@ public actor StreamSession {
 		let wasInterrupted = info.wasInterrupted
 		let droppedVideoFrameCount = info.droppedVideoFrameCount
 		let droppedAudioFrameCount = info.droppedAudioFrameCount
+		let finalizationFailureCount = info.finalizationFailureCount
 		info = .init()
 		info.hasVideoGaps = hasVideoGaps
 		info.hasAudioGaps = hasAudioGaps
 		info.wasInterrupted = wasInterrupted
 		info.droppedVideoFrameCount = droppedVideoFrameCount
 		info.droppedAudioFrameCount = droppedAudioFrameCount
+		info.finalizationFailureCount = finalizationFailureCount
 		lastAppendedVideoPresentationTime = nil
 		lastAppendedVideoEndTime = nil
 		lastAppendedAudioPresentationTime = nil
@@ -457,10 +459,28 @@ public actor StreamSession {
 				try await writerSession.finish(at: endTime)
 			} catch {
 				log.error("Failed to finalize recording", error)
+				self.didFailFinalizing(writerSession)
 			}
 			self.writerFinalizationDidComplete(id: id)
 		}
 		writerFinalizationTasks[id] = task
+	}
+
+	private func didFailFinalizing(_ writerSession: WriterSession) {
+		info.wasInterrupted = true
+		info.finalizationFailureCount += 1
+		switch writerSession {
+		case is CombinedWriterSession:
+			info.audioState = .failed
+			info.videoState = .failed
+		case is AudioWriterSession:
+			info.audioState = .failed
+		case is VideoWriterSession:
+			info.videoState = .failed
+		default:
+			break
+		}
+		publishInfo()
 	}
 
 	private func writerFinalizationDidComplete(id: Int) {
@@ -1026,6 +1046,9 @@ class WriterSession {
 	}
 
 	let assetWriter: AVAssetWriter
+	let outputURL: URL
+	let workingURL: URL
+	private var didPublish = false
 
 	var startTime: CMTime
 
@@ -1073,7 +1096,9 @@ class WriterSession {
 			withIntermediateDirectories: true,
 		)
 
-		assetWriter = try AVAssetWriter(url: url, fileType: type)
+		outputURL = url
+		workingURL = url.appendingPathExtension("partial")
+		assetWriter = try AVAssetWriter(url: workingURL, fileType: type)
 		assetWriter.shouldOptimizeForNetworkUse = false
 		let fragmentInterval = CMTime(seconds: 10, preferredTimescale: 30)
 		assetWriter.initialMovieFragmentInterval = fragmentInterval
@@ -1082,26 +1107,37 @@ class WriterSession {
 		assetWriter.initialSegmentStartTime = startTime
 	}
 
+	deinit {
+		if !didPublish, assetWriter.status == .unknown {
+			try? FileManager.default.removeItem(at: workingURL)
+		}
+	}
+
 	func finish(at endTime: CMTime) async throws {
-		guard assetWriter.status != .completed else { return }
-		guard assetWriter.status == .writing else {
-			throw assetWriter.error ?? AssetWriterError.invalidWriterStatus(assetWriter.status)
-		}
+		guard !didPublish else { return }
+		if assetWriter.status != .completed {
+			guard assetWriter.status == .writing else {
+				throw assetWriter.error ?? AssetWriterError.invalidWriterStatus(assetWriter.status)
+			}
 
-		markInputsAsFinished()
-		if endTime.isNumeric, endTime >= startTime {
-			assetWriter.endSession(atSourceTime: endTime)
-		}
+			markInputsAsFinished()
+			if endTime.isNumeric, endTime >= startTime {
+				assetWriter.endSession(atSourceTime: endTime)
+			}
 
-		await withCheckedContinuation { continuation in
-			assetWriter.finishWriting {
-				continuation.resume()
+			await withCheckedContinuation { continuation in
+				assetWriter.finishWriting {
+					continuation.resume()
+				}
+			}
+
+			guard assetWriter.status == .completed else {
+				throw assetWriter.error ?? AssetWriterError.invalidWriterStatus(assetWriter.status)
 			}
 		}
 
-		guard assetWriter.status == .completed else {
-			throw assetWriter.error ?? AssetWriterError.invalidWriterStatus(assetWriter.status)
-		}
+		try FileManager.default.moveItem(at: workingURL, to: outputURL)
+		didPublish = true
 	}
 
 	func markInputsAsFinished() {}
