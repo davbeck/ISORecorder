@@ -143,6 +143,8 @@ public actor StreamSession {
 
 	static let sourceHealthCheckInterval: Duration = .seconds(3)
 	static let writerRetryDelay: Duration = .seconds(1)
+	static let stopDrainTimeout: Duration = .seconds(5)
+	private static let timestampRewindThreshold = CMTime(seconds: 1, preferredTimescale: 600)
 
 	private var nextWriterFinalizationID = 0
 	private var writerFinalizationTasks: [Int: Task<Void, Never>] = [:]
@@ -211,6 +213,41 @@ public actor StreamSession {
 		receivedVideoSinceHealthCheck = true
 		info.updateVideo(at: presentationEndTime)
 		publishInfo()
+	}
+
+	private func shouldSkipIncomingAudioFrame(_ frame: PendingAudioFrame) async -> Bool {
+		await shouldSkipIncomingFrame(
+			presentationTime: frame.presentationTime,
+			lastPresentationTime: lastAppendedAudioPresentationTime,
+			media: .audio,
+		)
+	}
+
+	private func shouldSkipIncomingVideoFrame(at presentationTime: CMTime) async -> Bool {
+		await shouldSkipIncomingFrame(
+			presentationTime: presentationTime,
+			lastPresentationTime: lastAppendedVideoPresentationTime,
+			media: .video,
+		)
+	}
+
+	private func shouldSkipIncomingFrame(
+		presentationTime: CMTime,
+		lastPresentationTime: CMTime?,
+		media: FrameSourceDrop.Media,
+	) async -> Bool {
+		guard let lastPresentationTime, presentationTime <= lastPresentationTime else { return false }
+
+		if lastPresentationTime - presentationTime >= Self.timestampRewindThreshold {
+			log.warning("Source \(media) timestamp restarted; rotating the recording")
+			await rotateWriterSessions()
+			info.wasInterrupted = true
+			resetInfo()
+			return false
+		}
+
+		log.debug("\(media) frame timestamp did not increase, skipping")
+		return true
 	}
 
 	nonisolated static func hasMediaGap(
@@ -399,8 +436,18 @@ public actor StreamSession {
 		}
 	}
 
-	private func isWaitingToRetry(_ track: RecordingTrack) -> Bool {
-		writerRetryTasks[writerRetryScope(for: track)] != nil
+	private func waitForWriterRetry(_ track: RecordingTrack) async -> Bool {
+		while let retryTask = writerRetryTasks[writerRetryScope(for: track)] {
+			await withTaskCancellationHandler {
+				await retryTask.value
+			} onCancel: {
+				retryTask.cancel()
+			}
+			if Task.isCancelled {
+				return false
+			}
+		}
+		return true
 	}
 
 	private func beginWriterRetry(for track: RecordingTrack) {
@@ -501,8 +548,35 @@ public actor StreamSession {
 		pendingCombinedVideoFrames.removeAll()
 	}
 
+	private func rotateWriterSessions() async {
+		cancelWriterRetries()
+		await drainPendingCombinedFrames()
+		closeCurrentWriterSessions()
+	}
+
+	private func drainPendingCombinedFrames() async {
+		guard shouldUseCombinedWriter,
+		      !pendingCombinedAudioFrames.isEmpty || !pendingCombinedVideoFrames.isEmpty
+		else { return }
+
+		let failedTrack: RecordingTrack = pendingCombinedVideoFrames.isEmpty ? .audio : .video
+		do {
+			try await startCombinedWriterIfPossible()
+			try await startAudioFallbackIfNeeded(force: true)
+			try await startVideoFallbackIfNeeded(force: true)
+		} catch {
+			log.error("Failed to preserve pending media while closing a recording", error)
+			didFailWriting(failedTrack)
+			resetCombinedWriterAfterFailure(failedTrack: failedTrack)
+		}
+	}
+
 	private var pendingCombinedAudioFrames: [PendingAudioFrame] = []
 	private var pendingCombinedVideoFrames: [PendingVideoFrame] = []
+	var pendingCombinedFrameCounts: (audio: Int, video: Int) {
+		(pendingCombinedAudioFrames.count, pendingCombinedVideoFrames.count)
+	}
+
 	// A device can advertise both tracks while temporarily delivering only one.
 	// Keep a short startup window without retaining sample buffers indefinitely.
 	private static let maximumPendingCombinedAudioFrames = 250
@@ -532,10 +606,7 @@ public actor StreamSession {
 				switch frame {
 				case let .audio(frame):
 					do {
-						if isWaitingToRetry(.audio) {
-							recordDroppedFrame(media: .audio)
-							continue
-						}
+						guard await waitForWriterRetry(.audio) else { return }
 
 						guard let sampleBuffer = frame.sampleBuffer else {
 							log.error("Could not create an audio sample buffer; dropping the frame")
@@ -555,7 +626,7 @@ public actor StreamSession {
 							numberOfChannels: numberOfChannels,
 						)
 
-						if shouldSkipAudioFrame(pendingFrame) {
+						if await shouldSkipIncomingAudioFrame(pendingFrame) {
 							continue
 						}
 
@@ -594,16 +665,12 @@ public actor StreamSession {
 					}
 				case let .video(frame):
 					do {
-						if isWaitingToRetry(.video) {
-							recordDroppedFrame(media: .video)
-							continue
-						}
+						guard await waitForWriterRetry(.video) else { return }
 
 						let presentationTime = frame.presentationTime
 						let presentationEndTime = presentationTime + frame.duration
 
-						if let lastAppendedVideoPresentationTime, presentationTime <= lastAppendedVideoPresentationTime {
-							log.debug("video frame too soon, skipping")
+						if await shouldSkipIncomingVideoFrame(at: presentationTime) {
 							continue
 						}
 
@@ -868,6 +935,7 @@ public actor StreamSession {
 			}
 
 			guard writerSession.canAppendAudio(sampleRate: audioFrame.sampleRate, numberOfChannels: audioFrame.numberOfChannels) else {
+				recordDroppedFrame(media: .audio)
 				continue
 			}
 			try await writerSession.appendAudio(audioFrame.sampleBuffer)
@@ -876,6 +944,7 @@ public actor StreamSession {
 
 		for videoFrame in pendingCombinedVideoFrames {
 			guard writerSession.size == videoFrame.size else {
+				recordDroppedFrame(media: .video)
 				continue
 			}
 			try await writerSession.appendVideo(videoFrame.sampleBuffer)
@@ -886,13 +955,13 @@ public actor StreamSession {
 		pendingCombinedVideoFrames.removeAll()
 	}
 
-	private func startAudioFallbackIfNeeded() async throws {
+	private func startAudioFallbackIfNeeded(force: Bool = false) async throws {
 		guard combinedWriterSession == nil,
 		      audioWriterSession == nil,
 		      pendingCombinedVideoFrames.isEmpty,
 		      let firstFrame = pendingCombinedAudioFrames.first,
 		      let lastFrame = pendingCombinedAudioFrames.last,
-		      lastFrame.presentationEndTime - firstFrame.presentationTime >= Self.combinedTrackStartupWindow
+		      force || lastFrame.presentationEndTime - firstFrame.presentationTime >= Self.combinedTrackStartupWindow
 		else { return }
 
 		let writerSession = try AudioWriterSession(
@@ -925,13 +994,13 @@ public actor StreamSession {
 		pendingCombinedAudioFrames.removeAll()
 	}
 
-	private func startVideoFallbackIfNeeded() async throws {
+	private func startVideoFallbackIfNeeded(force: Bool = false) async throws {
 		guard combinedWriterSession == nil,
 		      videoWriterSession == nil,
 		      pendingCombinedAudioFrames.isEmpty,
 		      let firstFrame = pendingCombinedVideoFrames.first,
 		      let lastFrame = pendingCombinedVideoFrames.last,
-		      lastFrame.presentationEndTime - firstFrame.presentationTime >= Self.combinedTrackStartupWindow
+		      force || lastFrame.presentationEndTime - firstFrame.presentationTime >= Self.combinedTrackStartupWindow
 		else { return }
 
 		let writerSession = try VideoWriterSession(

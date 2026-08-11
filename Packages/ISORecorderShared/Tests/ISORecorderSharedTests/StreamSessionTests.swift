@@ -419,6 +419,67 @@ struct StreamSessionTests {
 	}
 
 	@Test
+	func timestampRewindRotatesInsteadOfSuppressingFrames() async throws {
+		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+		let dateCounter = Mutex(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+
+		await withDependencies {
+			$0.date = DateGenerator {
+				baseDate.addingTimeInterval(Double(dateCounter.withLock { counter in
+					defer { counter += 1 }
+					return counter
+				}))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+			for frameNumber in 300 ..< 303 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			_ = await session.infoPublisher.first {
+				($0.videoInfo?.lastTime ?? .zero) >= CMTime(value: 303, timescale: 30)
+			}
+
+			for frameNumber in 0 ..< 3 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			let recoveredInfo = await session.infoPublisher.first {
+				$0.wasInterrupted &&
+					$0.videoInfo?.startTime == .zero &&
+					($0.videoInfo?.lastTime ?? .zero) >= CMTime(value: 3, timescale: 30)
+			}
+			#expect(recoveredInfo?.videoState == .recording)
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		#expect(movFiles.count == 2)
+		for movFile in movFiles {
+			let result = try await FFprobeValidator().probe(movFile)
+			#expect(result.streams.first { $0.codecType == "video" }?.frameCount == 3)
+			#expect(try await FFprobeValidator().validateIntegrity(movFile))
+		}
+	}
+
+	@Test
 	func combinedRecordingFallsBackToVideoWhenAudioIsMissing() async throws {
 		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -765,7 +826,7 @@ struct StreamSessionTests {
 	}
 
 	@Test
-	func combinedRecordingDropsPendingFramesAfterWriterFailure() async throws {
+	func combinedRecordingBuffersFramesDuringWriterRetry() async throws {
 		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
@@ -821,10 +882,7 @@ struct StreamSessionTests {
 					presentationTime: CMTime(value: CMTimeValue(60 + i), timescale: 30),
 				)))
 			}
-			let throttledInfo = await session.infoPublisher.first {
-				$0.droppedAudioFrameCount >= 11 && $0.droppedVideoFrameCount >= 11
-			}
-			#expect(throttledInfo != nil)
+			await Task.megaYield()
 			#expect(writerAttemptDateReads.withLock { $0 } == dateReadsAfterFailure)
 
 			try FileManager.default.removeItem(at: recordingDirectory)
@@ -861,7 +919,7 @@ struct StreamSessionTests {
 		let movFile = try findOutputFile(in: recordingDirectory, extension: "mov")
 		let result = try await FFprobeValidator().probe(movFile)
 		let videoFrameCount = result.streams.first { $0.codecType == "video" }?.frameCount
-		#expect(videoFrameCount == 30)
+		#expect(videoFrameCount == 40)
 		#expect(try await FFprobeValidator().validateIntegrity(movFile))
 	}
 
