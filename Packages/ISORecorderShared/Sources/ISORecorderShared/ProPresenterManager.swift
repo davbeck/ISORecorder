@@ -92,8 +92,11 @@ extension ProPresenterDependency: DependencyKey {
 			guard let baseURL = configuration.proPresenter.url else {
 				proPresenterClientTask?.cancel()
 				proPresenterClientTask = nil
+				_proPresenterClient = nil
 				return nil
 			}
+
+			proPresenterClientTask?.cancel()
 
 			let client = ProPresenter.ProPresenterClient(baseURL: baseURL)
 			_proPresenterClient = client

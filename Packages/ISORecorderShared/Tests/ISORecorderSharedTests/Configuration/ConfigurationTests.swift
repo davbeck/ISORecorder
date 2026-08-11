@@ -12,7 +12,7 @@ struct ConfigurationTests {
 		#expect(config.proPresenter.port == 50001)
 		#expect(config.proPresenter.enabled == true)
 		#expect(config.proPresenter.chopOnItem == true)
-		#expect(config.proPresenter.startAndStopOnCapture == true)
+		#expect(config.proPresenter.startAndStopOnCapture == false)
 		#expect(config.recordingDirectory == Configuration.defaultRecordingDirectoryURL)
 	}
 
@@ -66,7 +66,7 @@ struct ConfigurationTests {
 		#expect(config.sources.isEmpty)
 		#expect(config.proPresenter.enabled == true)
 		#expect(config.proPresenter.chopOnItem == true)
-		#expect(config.proPresenter.startAndStopOnCapture == true)
+		#expect(config.proPresenter.startAndStopOnCapture == false)
 		#expect(config.recordingDirectory == Configuration.defaultRecordingDirectoryURL)
 	}
 

@@ -309,7 +309,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 			port: Int = ProPresenterClient.defaultPort,
 			enabled: Bool = true,
 			chopOnItem: Bool = true,
-			startAndStopOnCapture: Bool = true,
+			startAndStopOnCapture: Bool = false,
 		) {
 			self.host = host
 			self.port = port
@@ -319,11 +319,12 @@ public struct Configuration: Codable, Equatable, Sendable {
 		}
 
 		public var url: URL? {
-			guard enabled else { return nil }
+			let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
+			guard enabled, !host.isEmpty, (1 ... 65_535).contains(port) else { return nil }
 
 			var components = URLComponents()
 			components.scheme = "http"
-			components.host = self.host
+			components.host = host
 			components.port = self.port
 
 			return components.url
@@ -336,7 +337,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 			self.port = try container.decode(Int.self, forKey: .port)
 			self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
 			self.chopOnItem = try container.decodeIfPresent(Bool.self, forKey: .chopOnItem) ?? true
-			self.startAndStopOnCapture = try container.decodeIfPresent(Bool.self, forKey: .startAndStopOnCapture) ?? true
+			self.startAndStopOnCapture = try container.decodeIfPresent(Bool.self, forKey: .startAndStopOnCapture) ?? false
 		}
 	}
 }

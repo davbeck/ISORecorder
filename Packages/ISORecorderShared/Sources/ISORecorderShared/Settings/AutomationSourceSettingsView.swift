@@ -36,6 +36,13 @@ struct ConfigurationAutomationSourceView: View {
 			TextField("Host", text: $source.host, prompt: Text("localhost"))
 			TextField("Port", value: $source.port, format: .number.grouping(.never), prompt: Text("50001"))
 				.frame(width: 100)
+			if source.host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+				Text("Enter a ProPresenter host.")
+					.foregroundStyle(.red)
+			} else if !(1 ... 65_535).contains(source.port) {
+				Text("Enter a port from 1 through 65535.")
+					.foregroundStyle(.red)
+			}
 
 			if let client = proPresenter.client {
 				LabeledContent("Status") {
