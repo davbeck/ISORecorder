@@ -105,18 +105,26 @@ struct LogHandler {
 }
 
 actor FileLogHandler {
-	@Dependency(\.date) var date
-	@Dependency(\.calendar) var calendar
-
 	let configDirectory: URL
+	private let date: DateGenerator
+	private let calendar: Calendar
 
 	private var current: (
 		fileHandle: FileHandle,
 		nextFileStartsAt: Date,
 	)?
 
-	init(configDirectory: URL = URL.configDirectory) {
+	init(
+		configDirectory: URL = URL.configDirectory,
+		date: DateGenerator? = nil,
+		calendar: Calendar? = nil,
+	) {
+		@Dependency(\.date) var dependencyDate
+		@Dependency(\.calendar) var dependencyCalendar
+
 		self.configDirectory = configDirectory
+		self.date = date ?? dependencyDate
+		self.calendar = calendar ?? dependencyCalendar
 	}
 
 	func log(_ message: String, level: LogHandler.Level) throws {
@@ -156,4 +164,7 @@ actor FileLogHandler {
 	}
 }
 
-let log = LogHandler()
+let log = LogHandler(fileLogHandler: FileLogHandler(
+	date: DateGenerator { Date() },
+	calendar: .autoupdatingCurrent,
+))
