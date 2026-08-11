@@ -82,15 +82,20 @@ final class RecordingManager: RecordingManagerProtocol {
 		self.trackIsActive()
 		self.trackProPresenterItem()
 		self.trackCapture()
+		self.trackUnavailableSources()
 	}
 
 	@ObservationIgnored
 	private var recordingDirectoryTask: Task<Void, Never>?
+	@ObservationIgnored
+	private var unavailableSourcesTask: Task<Void, Never>?
 
 	static let recordingDirectoryRefreshInterval: Duration = .seconds(5)
+	static let unavailableSourceRefreshInterval: Duration = .seconds(2)
 
 	deinit {
 		recordingDirectoryTask?.cancel()
+		unavailableSourcesTask?.cancel()
 	}
 
 	func trackRecordingDirectory() {
@@ -176,14 +181,16 @@ final class RecordingManager: RecordingManagerProtocol {
 		connections = connections.filter { configSourceIDs.contains($0.key) }
 		connectionFormatConfigs = connectionFormatConfigs.filter { configSourceIDs.contains($0.key) }
 
-		let sources = configSources.compactMap { source -> SourceManager? in
+		let sources = configSources.map { source -> SourceManager in
 			let recorder = self.recorders[source.id]
 
 			if let frameSource = connections[source.connectionType] {
 				updateFormatIfNeeded(for: source, frameSource: frameSource)
 				return SourceManager(config: source, frameSource: frameSource, recorder: recorder)
 			} else {
-				guard let frameSource = self.frameSource.create(for: source) else { return nil }
+				guard let frameSource = self.frameSource.create(for: source) else {
+					return SourceManager(config: source, frameSource: nil, recorder: recorder)
+				}
 				connections[source.connectionType] = frameSource
 				if case .videoDevice = source.connectionType {
 					connectionFormatConfigs[source.connectionType] = source.avDeviceFormatConfig
@@ -217,70 +224,97 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	func trackCapture() {
 		withObservationTracking {
-			if self.isActive {
-				let sources = self.sources
-				let recordingDirectory = self.recordingDirectory
-
-				// stop and remove recorders no longer being tracked
-				for (sourceID, recorder) in recorders {
-					if !sources.contains(where: { $0.id == sourceID && $0.connectionType == recorder.connectionID }) {
-						recorders.removeValue(forKey: sourceID)
-						Task {
-							await recorder.stop()
-						}
-					}
-				}
-
-				for source in sources {
-					let activeItem: String = [
-						currentItemName,
-						source.name,
-					]
-					.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-					.joined(separator: " ")
-
-					if let recorder = recorders[source.id] {
-						Task {
-							await recorder.update(
-								activeItem: activeItem,
-								videoEncodingConfig: source.videoEncodingConfig,
-								audioEncodingConfig: source.audioEncodingConfig,
-								recordingOutputMode: source.recordingOutputMode,
-								recordingDirectory: recordingDirectory,
-							)
-						}
-					} else {
-						let recorder = StreamSession(
-							connectionID: source.connectionType,
-							frameSource: source.frameSource,
-							activeItem: activeItem,
-							videoEncodingConfig: source.videoEncodingConfig,
-							audioEncodingConfig: source.audioEncodingConfig,
-							recordingOutputMode: source.recordingOutputMode,
-							recordingDirectory: recordingDirectory,
-						)
-						recorders[source.id] = recorder
-
-						Task {
-							await recorder.start()
-						}
-					}
-				}
-			} else {
-				// stop all recorders
-				for (_, recorder) in recorders {
-					Task {
-						await recorder.stop()
-					}
-				}
-				recorders.removeAll()
-			}
+			self.reconcileCapture()
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
 				MainActor.assumeIsolated {
 					self.trackCapture()
 				}
+			}
+		}
+	}
+
+	private func reconcileCapture() {
+		if isActive {
+			let sources = sources
+			let recordingDirectory = recordingDirectory
+
+			// stop and remove recorders no longer being tracked
+			for (sourceID, recorder) in recorders {
+				if !sources.contains(where: {
+					$0.id == sourceID
+						&& $0.connectionType == recorder.connectionID
+						&& $0.frameSource != nil
+				}) {
+					recorders.removeValue(forKey: sourceID)
+					Task {
+						await recorder.stop()
+					}
+				}
+			}
+
+			for source in sources {
+				guard let frameSource = source.frameSource else { continue }
+
+				let activeItem: String = [
+					currentItemName,
+					source.name,
+				]
+				.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+				.joined(separator: " ")
+
+				if let recorder = recorders[source.id] {
+					Task {
+						await recorder.update(
+							activeItem: activeItem,
+							videoEncodingConfig: source.videoEncodingConfig,
+							audioEncodingConfig: source.audioEncodingConfig,
+							recordingOutputMode: source.recordingOutputMode,
+							recordingDirectory: recordingDirectory,
+						)
+					}
+				} else {
+					let recorder = StreamSession(
+						connectionID: source.connectionType,
+						frameSource: frameSource,
+						activeItem: activeItem,
+						videoEncodingConfig: source.videoEncodingConfig,
+						audioEncodingConfig: source.audioEncodingConfig,
+						recordingOutputMode: source.recordingOutputMode,
+						recordingDirectory: recordingDirectory,
+					)
+					recorders[source.id] = recorder
+
+					Task {
+						await recorder.start()
+					}
+				}
+			}
+		} else {
+			// stop all recorders
+			for (_, recorder) in recorders {
+				Task {
+					await recorder.stop()
+				}
+			}
+			recorders.removeAll()
+		}
+	}
+
+	func trackUnavailableSources() {
+		guard unavailableSourcesTask == nil else { return }
+
+		let timer = clock.timer(interval: Self.unavailableSourceRefreshInterval)
+		unavailableSourcesTask = Task { [weak self] in
+			for await _ in timer {
+				guard let self else { return }
+				let needsRecorder = self.configuration.sources.contains { source in
+					self.connections[source.connectionType] == nil || self.recorders[source.id] == nil
+				}
+				guard self.isActive, needsRecorder else { continue }
+
+				self.reconcileCapture()
 			}
 		}
 	}

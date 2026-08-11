@@ -16,42 +16,33 @@ public struct AvailableSpaceView: View {
 		self.recordingDirectory = recordingDirectory
 	}
 
-	var hasWarning: Bool {
-		guard diskError == nil else { return true }
-		guard let availableSpace else { return true }
-
-		// under 50GB
-		return availableSpace < 50 * 1000 * 1000 * 1000
-	}
-
 	public var body: some View {
-		HStack {
-			if hasWarning {
-				Image(systemSymbol: .exclamationmarkCircleFill)
-			}
+		Group {
+			switch presentation {
+			case let .normal(message):
+				Text(message)
+					.foregroundStyle(.secondary)
+			case let .warning(message):
+				HStack(spacing: 6) {
+					Image(systemName: "exclamationmark.triangle.fill")
+						.foregroundStyle(Color(nsColor: .systemYellow))
+						.accessibilityHidden(true)
 
-			if let diskError {
-				if case DiskSpace.Error.destinationUnavailable = diskError {
-					Text("Recording destination unavailable")
-				} else {
-					Text(diskError.localizedDescription)
+					Text(message)
 				}
-			} else if let availableSpace {
-				if let systemSize {
-					Text("\(availableSpace.formatted(.byteCount(style: .file))) of \(systemSize.formatted(.byteCount(style: .file))) available")
-				} else {
-					Text("\(availableSpace.formatted(.byteCount(style: .file))) available")
+			case let .error(message):
+				HStack(spacing: 6) {
+					Image(systemName: "exclamationmark.octagon.fill")
+						.foregroundStyle(Color(nsColor: .systemRed))
+						.accessibilityHidden(true)
+
+					Text(message)
 				}
-			} else {
-				Text("Failed to get available disk space")
+			case .loading:
+				Text("Checking available space…")
+					.foregroundStyle(.secondary)
 			}
 		}
-		.padding(.vertical, hasWarning ? 2 : 0)
-		.padding(.leading, hasWarning ? 2 : 0)
-		.padding(.trailing, hasWarning ? 8 : 0)
-		.foregroundStyle(hasWarning ? Color.white : Color.secondary)
-		.background(hasWarning ? Color.red : Color.clear, in: .capsule)
-		.bold()
 		.task(id: recordingDirectory) {
 			await getAvailableSpace()
 
@@ -59,6 +50,35 @@ public struct AvailableSpaceView: View {
 				await getAvailableSpace()
 			}
 		}
+	}
+
+	private var presentation: Presentation {
+		if let diskError {
+			if case DiskSpace.Error.destinationUnavailable = diskError {
+				return .error("Recording folder unavailable")
+			}
+			return .warning("Available space couldn’t be checked")
+		}
+
+		guard let availableSpace else { return .loading }
+
+		let message = if let systemSize {
+			"\(availableSpace.formatted(.byteCount(style: .file))) of \(systemSize.formatted(.byteCount(style: .file))) available"
+		} else {
+			"\(availableSpace.formatted(.byteCount(style: .file))) available"
+		}
+
+		// Low space can degrade or shorten a recording, but the source is still recording.
+		return availableSpace < 50 * 1000 * 1000 * 1000
+			? .warning("Storage is running low — \(message)")
+			: .normal(message)
+	}
+
+	private enum Presentation {
+		case loading
+		case normal(String)
+		case warning(String)
+		case error(String)
 	}
 
 	func getAvailableSpace() async {

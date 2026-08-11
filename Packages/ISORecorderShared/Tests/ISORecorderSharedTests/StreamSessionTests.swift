@@ -9,6 +9,7 @@ import Testing
 @Suite(
 	"StreamSession",
 	.serialized,
+	.dependency(\.continuousClock, TestClock()),
 	.timeLimit(.minutes(2)),
 )
 struct StreamSessionTests {
@@ -131,6 +132,206 @@ struct StreamSessionTests {
 
 			let duration = await durationTask.value
 			#expect(duration != nil)
+
+			await session.stop()
+		}
+	}
+
+	@Test
+	func infoPublisherReportsVideoGaps() async throws {
+		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingDirectory: localTempDir,
+			)
+			let gapTask = Task {
+				await session.infoPublisher.first(where: \.hasVideoGaps)
+			}
+
+			await session.start()
+
+			for frameNumber in [30, 31, 33] {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+				)))
+			}
+
+			let info = await gapTask.value
+			#expect(info?.hasVideoGaps == true)
+			#expect(info?.videoState == .recording)
+
+			await session.stop()
+		}
+	}
+
+	@Test
+	func infoPublisherReportsAudioGaps() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: false)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		try await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .audioDevice(id: "audio"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingDirectory: localTempDir,
+			)
+			await session.start()
+
+			let firstPresentationTime = CMTime(value: 48000, timescale: 48000)
+			let firstFrame = TestAudioFrame(presentationTime: firstPresentationTime)
+			let frameDuration = try #require(firstFrame.sampleBuffer).outputDuration
+			let secondPresentationTime = firstPresentationTime + frameDuration
+			let thirdPresentationTime = secondPresentationTime + frameDuration + frameDuration
+
+			mockSource.send(.audio(firstFrame))
+			mockSource.send(.audio(TestAudioFrame(presentationTime: secondPresentationTime)))
+			mockSource.send(.audio(TestAudioFrame(presentationTime: thirdPresentationTime)))
+
+			let info = await session.infoPublisher.first {
+				$0.audioInfo?.lastTime ?? .zero >= thirdPresentationTime + frameDuration
+			}
+			#expect(info?.hasAudioGaps == true)
+			#expect(info?.audioState == .recording)
+
+			await session.stop()
+		}
+	}
+
+	@Test
+	func combinedRecordingReportsPendingVideoOverflow() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingOutputMode: .combinedAudioVideo,
+				recordingDirectory: localTempDir,
+			)
+			let gapTask = Task {
+				await session.infoPublisher.first(where: \.hasVideoGaps)
+			}
+
+			await session.start()
+
+			for frameNumber in 0 ..< 9 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+					resolution: CGSize(width: 16, height: 16),
+				)))
+			}
+
+			#expect(await gapTask.value?.hasVideoGaps == true)
+			await session.stop()
+		}
+	}
+
+	@Test
+	func combinedRecordingReportsPendingAudioOverflow() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingOutputMode: .combinedAudioVideo,
+				recordingDirectory: localTempDir,
+			)
+			let gapTask = Task {
+				await session.infoPublisher.first(where: \.hasAudioGaps)
+			}
+
+			await session.start()
+
+			for frameNumber in 0 ..< 251 {
+				mockSource.send(.audio(TestAudioFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 50),
+				)))
+			}
+
+			#expect(await gapTask.value?.hasAudioGaps == true)
+			await session.stop()
+		}
+	}
+
+	@Test
+	func sourceSilenceMarksMissingTracksAndRecovers() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+		let clock = TestClock()
+
+		await withDependencies {
+			$0.continuousClock = clock
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+			await Task.megaYield()
+
+			mockSource.send(.video(TestVideoFrame(
+				presentationTime: CMTime(value: 30, timescale: 30),
+				resolution: CGSize(width: 16, height: 16),
+			)))
+			_ = await session.infoPublisher.first { $0.videoState == .recording }
+
+			await clock.advance(by: StreamSession.sourceHealthCheckInterval)
+
+			let partialInfo = await session.infoPublisher.first {
+				$0.audioState == .failed && $0.videoState == .recording
+			}
+			#expect(partialInfo?.wasInterrupted == true)
+
+			mockSource.send(.audio(TestAudioFrame(
+				presentationTime: CMTime(value: 48000, timescale: 48000),
+			)))
+			let recoveredInfo = await session.infoPublisher.first {
+				$0.audioState == .recording && $0.videoState == .recording
+			}
+			#expect(recoveredInfo?.wasInterrupted == true)
 
 			await session.stop()
 		}
@@ -290,6 +491,11 @@ struct StreamSessionTests {
 				recordingOutputMode: .combinedAudioVideo,
 				recordingDirectory: recordingDirectory,
 			)
+			let failedInfoTask = Task {
+				await session.infoPublisher.first {
+					$0.audioState == .failed && $0.videoState == .failed
+				}
+			}
 
 			await session.start()
 			mockSource.send(.audio(TestAudioFrame(
@@ -302,7 +508,9 @@ struct StreamSessionTests {
 			while !writerAttempted.withLock({ $0 }) {
 				await Task.yield()
 			}
-			await Task.megaYield()
+
+			let failedInfo = await failedInfoTask.value
+			#expect(failedInfo?.wasInterrupted == true)
 
 			try FileManager.default.removeItem(at: recordingDirectory)
 			try FileManager.default.createDirectory(
@@ -318,9 +526,15 @@ struct StreamSessionTests {
 				mockSource.send(.video(TestVideoFrame(presentationTime: videoTime)))
 			}
 
-			_ = await session.infoPublisher
+			let recoveredInfo = await session.infoPublisher
 				.compactMap { $0.videoInfo?.lastTime }
 				.first(where: { $0 >= CMTime(value: 329, timescale: 30) })
+			#expect(recoveredInfo != nil)
+
+			let health = await session.infoPublisher.first {
+				$0.audioState == .recording && $0.videoState == .recording
+			}
+			#expect(health?.wasInterrupted == true)
 
 			await session.stop()
 		}
