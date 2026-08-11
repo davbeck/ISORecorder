@@ -194,6 +194,11 @@ final class RecordingManager: RecordingManagerProtocol {
 	}
 
 	var currentItemName: String = ""
+	private(set) var currentItemID: UUID?
+
+	var choppingItemID: UUID? {
+		configuration.proPresenter.chopOnItem ? currentItemID : nil
+	}
 
 	private var recorders: [Source.ID: StreamSession] = [:]
 	@ObservationIgnored
@@ -298,6 +303,7 @@ final class RecordingManager: RecordingManagerProtocol {
 							audioEncodingConfig: source.audioEncodingConfig,
 							recordingOutputMode: source.recordingOutputMode,
 							recordingDirectory: recordingDirectory,
+							activeItemID: choppingItemID,
 						)
 					}
 				} else {
@@ -309,6 +315,7 @@ final class RecordingManager: RecordingManagerProtocol {
 						audioEncodingConfig: source.audioEncodingConfig,
 						recordingOutputMode: source.recordingOutputMode,
 						recordingDirectory: recordingDirectory,
+						activeItemID: choppingItemID,
 					)
 					recorders[source.id] = recorder
 
@@ -365,7 +372,7 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	func trackProPresenterItem() {
 		let activeItem = withObservationTracking {
-			proPresenterClient?.currentItemName
+			proPresenterClient?.currentItem
 		} onChange: { [weak self] in
 			guard let self else { return }
 			RunLoop.main.schedule {
@@ -375,9 +382,8 @@ final class RecordingManager: RecordingManagerProtocol {
 			}
 		}
 
-		if let activeItem {
-			self.currentItemName = activeItem
-		}
+		self.currentItemName = activeItem?.name ?? ""
+		self.currentItemID = activeItem?.id
 	}
 
 	func chop() {

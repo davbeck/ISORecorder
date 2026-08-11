@@ -620,6 +620,7 @@ struct RecordingManagerTests {
 			manager.trackProPresenterItem()
 
 			#expect(manager.currentItemName == "Song Title")
+			#expect(manager.currentItemID == mock.currentItemID)
 		}
 	}
 
@@ -647,7 +648,7 @@ struct RecordingManagerTests {
 	}
 
 	@Test
-	func trackProPresenterItemDoesNotClearNameWhenNil() {
+	func trackProPresenterItemClearsNameAndIdentityWhenNil() {
 		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
 		mock.currentItemName = nil
 
@@ -661,8 +662,56 @@ struct RecordingManagerTests {
 
 			manager.trackProPresenterItem()
 
-			// Should keep previous name when currentItemName returns nil
-			#expect(manager.currentItemName == "Previous Item")
+			#expect(manager.currentItemName == "")
+			#expect(manager.currentItemID == nil)
+		}
+	}
+
+	@Test
+	func trackProPresenterItemUsesIdentityWhenNamesMatch() {
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.currentItemName = "Repeated Song"
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) },
+			)
+		} operation: {
+			let manager = RecordingManager()
+			manager.trackProPresenterItem()
+			let firstID = manager.currentItemID
+
+			mock.currentItemID = UUID()
+			RunLoop.main.run(until: Date())
+
+			#expect(manager.currentItemName == "Repeated Song")
+			#expect(manager.currentItemID != firstID)
+		}
+	}
+
+	@Test
+	func chopOnItemControlsSegmentIdentity() {
+		$configuration.withLock {
+			$0.proPresenter.chopOnItem = false
+		}
+		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
+		mock.currentItemName = "Song"
+
+		withDependencies {
+			$0.proPresenter = ProPresenterDependency(
+				client: { ProPresenterClient(mock) },
+			)
+		} operation: {
+			let manager = RecordingManager()
+			manager.trackProPresenterItem()
+
+			#expect(manager.currentItemID == mock.currentItemID)
+			#expect(manager.choppingItemID == nil)
+
+			$configuration.withLock {
+				$0.proPresenter.chopOnItem = true
+			}
+			#expect(manager.choppingItemID == mock.currentItemID)
 		}
 	}
 }

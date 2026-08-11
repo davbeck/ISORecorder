@@ -5,6 +5,11 @@ import Observation
 import ProPresenter
 import Sharing
 
+struct ProPresenterItem: Equatable, Sendable {
+	var id: UUID
+	var name: String
+}
+
 /// A struct wrapper around ProPresenterClient that exposes its functionality through closures
 public struct ProPresenterClient: Sendable {
 	typealias WatchStatus = ProPresenter.ProPresenterClient.WatchStatus
@@ -17,18 +22,18 @@ public struct ProPresenterClient: Sendable {
 
 	var getWatchStatus: @MainActor @Sendable () -> ProPresenterClient.WatchStatus
 	var getCaptureStatus: @MainActor @Sendable () -> CaptureStatus?
-	var getCurrentItemName: @MainActor @Sendable () -> String?
+	var getCurrentItem: @MainActor @Sendable () -> ProPresenterItem?
 
 	init(
 		baseURL: URL,
 		watchStatus: @escaping @MainActor @Sendable () -> WatchStatus = unimplemented("watchStatus", placeholder: .waiting),
 		captureStatus: @escaping @MainActor @Sendable () -> CaptureStatus? = unimplemented("captureStatus", placeholder: nil),
-		currentItemName: @escaping @MainActor @Sendable () -> String? = unimplemented("currentItemName", placeholder: nil),
+		currentItem: @escaping @MainActor @Sendable () -> ProPresenterItem? = unimplemented("currentItem", placeholder: nil),
 	) {
 		self.baseURL = baseURL
 		self.getWatchStatus = watchStatus
 		self.getCaptureStatus = captureStatus
-		self.getCurrentItemName = currentItemName
+		self.getCurrentItem = currentItem
 	}
 
 	/// Creates a wrapper backed by a real ProPresenterClient
@@ -37,9 +42,10 @@ public struct ProPresenterClient: Sendable {
 		self.baseURL = client.baseURL
 		self.getWatchStatus = { client.watchStatus }
 		self.getCaptureStatus = { client.captureStatus }
-		self.getCurrentItemName = {
-			client.presentationCurrent?.presentation?.id.name ??
-				client.activePlaylist?.presentation?.item?.name
+		self.getCurrentItem = {
+			client.activePlaylist?.presentation?.item.map {
+				ProPresenterItem(id: $0.uuid, name: $0.name)
+			}
 		}
 	}
 
@@ -55,7 +61,12 @@ public struct ProPresenterClient: Sendable {
 
 	@MainActor
 	var currentItemName: String? {
-		getCurrentItemName()
+		currentItem?.name
+	}
+
+	@MainActor
+	var currentItem: ProPresenterItem? {
+		getCurrentItem()
 	}
 }
 
@@ -80,9 +91,17 @@ extension ProPresenterDependency: DependencyKey {
 
 		var _proPresenterClient: ProPresenter.ProPresenterClient?
 		var proPresenterClientTask: Task<Void, Never>?
+		var activeSubscriptions: [ProPresenter.ProPresenterClient.StatusSubscription] = []
 
 		return .init(client: {
-			if _proPresenterClient?.baseURL == configuration.proPresenter.url {
+			var subscriptions: [ProPresenter.ProPresenterClient.StatusSubscription] = [.activePlaylist]
+			if configuration.proPresenter.startAndStopOnCapture {
+				subscriptions.append(.captureStatus)
+			}
+
+			if _proPresenterClient?.baseURL == configuration.proPresenter.url,
+			   activeSubscriptions == subscriptions
+			{
 				if let client = _proPresenterClient {
 					return ProPresenterClient(client: client)
 				}
@@ -93,6 +112,7 @@ extension ProPresenterDependency: DependencyKey {
 				proPresenterClientTask?.cancel()
 				proPresenterClientTask = nil
 				_proPresenterClient = nil
+				activeSubscriptions = []
 				return nil
 			}
 
@@ -100,9 +120,10 @@ extension ProPresenterDependency: DependencyKey {
 
 			let client = ProPresenter.ProPresenterClient(baseURL: baseURL)
 			_proPresenterClient = client
+			activeSubscriptions = subscriptions
 
 			proPresenterClientTask = Task {
-				await client.watchUpdates()
+				await client.watchUpdates(subscriptions: subscriptions)
 			}
 
 			return ProPresenterClient(client: client)

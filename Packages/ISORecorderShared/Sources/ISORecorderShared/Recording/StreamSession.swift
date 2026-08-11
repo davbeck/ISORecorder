@@ -3,6 +3,7 @@ import AudioToolbox
 import AVFoundation
 import CoreImage
 import Dependencies
+import Foundation
 import IssueReporting
 import Metal
 import NDI
@@ -15,9 +16,10 @@ public actor StreamSession {
 	let connectionID: ConnectionID
 	let frameSource: any FrameSource
 
-	private var activeItem: String = "" {
+	private var activeItem: String = ""
+	private var activeItemID: UUID? {
 		didSet {
-			guard activeItem != oldValue else { return }
+			guard activeItemID != oldValue else { return }
 			videoWriterSession = nil
 			audioWriterSession = nil
 			combinedWriterSession = nil
@@ -107,12 +109,14 @@ public actor StreamSession {
 		audioEncodingConfig: AudioEncodingConfig,
 		recordingOutputMode: RecordingOutputMode = .default,
 		recordingDirectory: URL? = nil,
+		activeItemID: UUID? = nil,
 	) {
 		@Shared(.configuration) var configuration
 
 		self.connectionID = connectionID
 		self.frameSource = frameSource
 		self.activeItem = activeItem
+		self.activeItemID = activeItemID
 
 		self.videoEncodingConfig = videoEncodingConfig
 		self.audioEncodingConfig = audioEncodingConfig
@@ -346,8 +350,10 @@ public actor StreamSession {
 		audioEncodingConfig: AudioEncodingConfig,
 		recordingOutputMode: RecordingOutputMode,
 		recordingDirectory: URL,
+		activeItemID: UUID? = nil,
 	) {
 		self.activeItem = activeItem
+		self.activeItemID = activeItemID
 
 		self.videoEncodingConfig = videoEncodingConfig
 		self.audioEncodingConfig = audioEncodingConfig

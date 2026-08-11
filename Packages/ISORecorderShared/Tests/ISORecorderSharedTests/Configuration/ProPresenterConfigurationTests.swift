@@ -21,7 +21,7 @@ struct ProPresenterConfigurationTests {
 		#expect(pp.url == nil)
 	}
 
-	@Test(arguments: [0, -1, 65_536])
+	@Test(arguments: [0, -1, 65536])
 	func urlReturnsNilForInvalidPort(port: Int) {
 		var pp = Configuration.ProPresenter()
 		pp.port = port

@@ -320,7 +320,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 
 		public var url: URL? {
 			let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
-			guard enabled, !host.isEmpty, (1 ... 65_535).contains(port) else { return nil }
+			guard enabled, !host.isEmpty, (1 ... 65535).contains(port) else { return nil }
 
 			var components = URLComponents()
 			components.scheme = "http"

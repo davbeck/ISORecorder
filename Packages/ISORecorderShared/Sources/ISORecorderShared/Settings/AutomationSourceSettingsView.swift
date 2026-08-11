@@ -39,7 +39,7 @@ struct ConfigurationAutomationSourceView: View {
 			if source.host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
 				Text("Enter a ProPresenter host.")
 					.foregroundStyle(.red)
-			} else if !(1 ... 65_535).contains(source.port) {
+			} else if !(1 ... 65535).contains(source.port) {
 				Text("Enter a port from 1 through 65535.")
 					.foregroundStyle(.red)
 			}

@@ -9,6 +9,7 @@ final class ProPresenterClientMock {
 	let baseURL: URL
 
 	var captureStatus: CaptureStatus?
+	var currentItemID = UUID()
 	var currentItemName: String?
 	var watchStatus: ISORecorderShared.ProPresenterClient.WatchStatus = .waiting
 
@@ -23,7 +24,9 @@ extension ISORecorderShared.ProPresenterClient {
 			baseURL: mock.baseURL,
 			watchStatus: { mock.watchStatus },
 			captureStatus: { mock.captureStatus },
-			currentItemName: { mock.currentItemName },
+			currentItem: {
+				mock.currentItemName.map { ProPresenterItem(id: mock.currentItemID, name: $0) }
+			},
 		)
 	}
 }

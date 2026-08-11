@@ -967,6 +967,98 @@ struct StreamSessionTests {
 	}
 
 	@Test
+	func playlistItemIdentityControlsAutomaticChopping() async throws {
+		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		let firstItemID = UUID()
+		let dateCounter = Mutex<Int>(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+
+		await withDependencies {
+			$0.date = DateGenerator {
+				let offset = dateCounter.withLock { value -> Int in
+					defer { value += 1 }
+					return value
+				}
+				return baseDate.addingTimeInterval(Double(offset))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let videoConfig = VideoEncodingConfig(codec: .h264, quality: .constantMedium)
+			let audioConfig = AudioEncodingConfig()
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "Repeated Name",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingDirectory: localTempDir,
+				activeItemID: firstItemID,
+			)
+
+			await session.start()
+
+			for index in 0 ..< 10 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 39, timescale: 30) })
+
+			await session.update(
+				activeItem: "Renamed Label",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingOutputMode: .separateFiles,
+				recordingDirectory: localTempDir,
+				activeItemID: firstItemID,
+			)
+
+			for index in 10 ..< 20 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 49, timescale: 30) })
+
+			await session.update(
+				activeItem: "Renamed Label",
+				videoEncodingConfig: videoConfig,
+				audioEncodingConfig: audioConfig,
+				recordingOutputMode: .separateFiles,
+				recordingDirectory: localTempDir,
+				activeItemID: UUID(),
+			)
+
+			for index in 20 ..< 30 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 59, timescale: 30) })
+
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		#expect(movFiles.count == 2)
+		for movFile in movFiles {
+			#expect(try await FFprobeValidator().validateIntegrity(movFile))
+		}
+	}
+
+	@Test
 	func frameCountMatchesInput() async throws {
 		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
