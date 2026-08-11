@@ -6,8 +6,26 @@ import ServiceManagement
 import SFSafeSymbols
 import SwiftUI
 
+@MainActor
+private final class ISORecorderAppDelegate: NSObject, NSApplicationDelegate {
+	@Dependency(\.recordingManager) private var manager
+
+	private var terminationTask: Task<Void, Never>?
+
+	func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+		guard terminationTask == nil else { return .terminateLater }
+
+		terminationTask = Task { [manager] in
+			await manager.stop()
+			sender.reply(toApplicationShouldTerminate: true)
+		}
+		return .terminateLater
+	}
+}
+
 @main
 struct ISORecorderApp: App {
+	@NSApplicationDelegateAdaptor(ISORecorderAppDelegate.self) private var appDelegate
 	@Environment(\.openWindow) private var openWindow
 	@Dependency(\.recordingManager) private var manager
 	@Dependency(\.remoteControlServer) private var remoteControlServer
@@ -101,10 +119,6 @@ struct ISORecorderApp: App {
 	private func quit() {
 		guard !isQuitting else { return }
 		isQuitting = true
-
-		Task { [manager] in
-			await manager.stop()
-			NSApplication.shared.terminate(nil)
-		}
+		NSApplication.shared.terminate(nil)
 	}
 }
