@@ -21,6 +21,7 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 		presentationTime: CMTime,
 		resolution: CGSize = CGSize(width: 1920, height: 1080),
 		duration: CMTime = CMTime(value: 1, timescale: 30),
+		pixelFormat: OSType = kCVPixelFormatType_32BGRA,
 		red: UInt8 = 128,
 		green: UInt8 = 128,
 		blue: UInt8 = 128,
@@ -34,7 +35,7 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 			kCFAllocatorDefault,
 			Int(resolution.width),
 			Int(resolution.height),
-			kCVPixelFormatType_32BGRA,
+			pixelFormat,
 			[
 				kCVPixelBufferCGImageCompatibilityKey: kCFBooleanTrue!,
 				kCVPixelBufferCGBitmapContextCompatibilityKey: kCFBooleanTrue!,
@@ -53,17 +54,34 @@ struct TestVideoFrame: VideoFrame, @unchecked Sendable {
 		let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
 		let height = CVPixelBufferGetHeight(buffer)
 
-		// Fill with solid color (BGRA format)
-		for y in 0 ..< height {
-			let rowPtr = baseAddress.advanced(by: y * bytesPerRow)
-			let pixels = rowPtr.assumingMemoryBound(to: UInt8.self)
-			for x in 0 ..< Int(resolution.width) {
-				let offset = x * 4
-				pixels[offset + 0] = blue // B
-				pixels[offset + 1] = green // G
-				pixels[offset + 2] = red // R
-				pixels[offset + 3] = 255 // A
+		switch pixelFormat {
+		case kCVPixelFormatType_32BGRA:
+			for y in 0 ..< height {
+				let rowPtr = baseAddress.advanced(by: y * bytesPerRow)
+				let pixels = rowPtr.assumingMemoryBound(to: UInt8.self)
+				for x in 0 ..< Int(resolution.width) {
+					let offset = x * 4
+					pixels[offset + 0] = blue
+					pixels[offset + 1] = green
+					pixels[offset + 2] = red
+					pixels[offset + 3] = 255
+				}
 			}
+		case kCVPixelFormatType_422YpCbCr8:
+			precondition(Int(resolution.width).isMultiple(of: 2))
+			for y in 0 ..< height {
+				let rowPtr = baseAddress.advanced(by: y * bytesPerRow)
+				let pixels = rowPtr.assumingMemoryBound(to: UInt8.self)
+				for x in stride(from: 0, to: Int(resolution.width), by: 2) {
+					let offset = x * 2
+					pixels[offset + 0] = 128 // Cb
+					pixels[offset + 1] = 128 // Y0
+					pixels[offset + 2] = 128 // Cr
+					pixels[offset + 3] = 128 // Y1
+				}
+			}
+		default:
+			fatalError("Unsupported test pixel format: \(pixelFormat)")
 		}
 
 		self.pixelBuffer = buffer
@@ -211,7 +229,7 @@ struct TestAudioFrame: AudioFrame, @unchecked Sendable {
 		var sampleBuffer: CMSampleBuffer?
 
 		var timing = CMSampleTimingInfo(
-			duration: CMTime(value: CMTimeValue(numSamples), timescale: CMTimeScale(sampleRate)),
+			duration: CMTime(value: 1, timescale: CMTimeScale(sampleRate)),
 			presentationTimeStamp: presentationTime,
 			decodeTimeStamp: .invalid,
 		)

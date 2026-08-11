@@ -28,6 +28,16 @@ struct StreamSessionTests {
 	}
 
 	@Test
+	func hevcEncodesNDIUYVYFrames() async throws {
+		try await testVideoCodec(
+			.hevc,
+			expectedCodecName: "hevc",
+			pixelFormat: kCVPixelFormatType_422YpCbCr8,
+			quality: .constantHigh,
+		)
+	}
+
+	@Test
 	func hevcWithAlphaVideoCodec() async throws {
 		try await testVideoCodec(.hevcWithAlpha, expectedCodecName: "hevc")
 	}
@@ -1190,7 +1200,12 @@ struct StreamSessionTests {
 
 	// MARK: - Helper Methods
 
-	private func testVideoCodec(_ codec: VideoEncodingConfig.Codec, expectedCodecName: String) async throws {
+	private func testVideoCodec(
+		_ codec: VideoEncodingConfig.Codec,
+		expectedCodecName: String,
+		pixelFormat: OSType = kCVPixelFormatType_32BGRA,
+		quality: VideoEncodingConfig.Quality = .constantMedium,
+	) async throws {
 		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
@@ -1205,7 +1220,7 @@ struct StreamSessionTests {
 				connectionID: .ndi(name: "Test"),
 				frameSource: mockSource,
 				activeItem: "TestItem",
-				videoEncodingConfig: VideoEncodingConfig(codec: codec, quality: .constantMedium),
+				videoEncodingConfig: VideoEncodingConfig(codec: codec, quality: quality),
 				audioEncodingConfig: AudioEncodingConfig(),
 			)
 
@@ -1214,7 +1229,10 @@ struct StreamSessionTests {
 			// Send 30 frames starting at 1 second
 			for i in 0 ..< 30 {
 				let time = CMTime(value: CMTimeValue(30 + i), timescale: 30)
-				mockSource.send(.video(TestVideoFrame(presentationTime: time)))
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: time,
+					pixelFormat: pixelFormat,
+				)))
 			}
 
 			// Wait for encoding to complete
