@@ -12,6 +12,12 @@ struct AVDeviceFrameSourceTests {
 		var hasVideo: Bool
 	}
 
+	private struct ScheduledRecovery: Sendable {
+		var queue: DispatchQueue
+		var delay: Duration
+		var operation: @Sendable () -> Void
+	}
+
 	@Test
 	func sourceRemainsAliveWhileConfiguredDevicesAreDisconnected() {
 		let source = AVDeviceFrameSource(
@@ -72,6 +78,129 @@ struct AVDeviceFrameSourceTests {
 
 		#expect(result.video == nil)
 		#expect(result.audio?.id == "audio")
+	}
+
+	@Test
+	func rebuildDispositionRetriesEnumeratedFailures() {
+		#expect(captureSessionRebuildDisposition(
+			resolvedAudio: false,
+			configuredAudio: false,
+			resolvedVideo: false,
+			configuredVideo: false,
+			isRunning: false,
+		) == .waitingForDevice)
+		#expect(captureSessionRebuildDisposition(
+			resolvedAudio: false,
+			configuredAudio: false,
+			resolvedVideo: true,
+			configuredVideo: true,
+			isRunning: true,
+		) == .healthy)
+		#expect(captureSessionRebuildDisposition(
+			resolvedAudio: true,
+			configuredAudio: false,
+			resolvedVideo: true,
+			configuredVideo: true,
+			isRunning: true,
+		) == .retry)
+		#expect(captureSessionRebuildDisposition(
+			resolvedAudio: false,
+			configuredAudio: false,
+			resolvedVideo: true,
+			configuredVideo: true,
+			isRunning: false,
+		) == .retry)
+	}
+
+	@Test
+	func runtimeErrorAndInterruptionEndRecoverStoppedSession() async {
+		let notificationCenter = NotificationCenter()
+		let captureSession = AVCaptureSession()
+		let rebuildCount = Mutex(0)
+		guard let source = AVDeviceFrameSource(
+			source: Source(
+				connectionType: .videoDevice(id: "video"),
+				defaultName: "Capture Card",
+			),
+			notificationCenter: notificationCenter,
+			resolveDevice: { _ in nil },
+			captureSession: captureSession,
+			recoveryScheduler: { _, _, operation in operation() },
+			rebuildDispositionOverride: {
+				rebuildCount.withLock { $0 += 1 }
+				return .healthy
+			},
+		) else {
+			Issue.record("Expected an AV device frame source")
+			return
+		}
+
+		await source.waitUntilIdle()
+		#expect(rebuildCount.withLock { $0 } == 1)
+
+		notificationCenter.post(
+			name: AVCaptureSession.runtimeErrorNotification,
+			object: captureSession,
+		)
+		await source.waitUntilIdle()
+		#expect(rebuildCount.withLock { $0 } == 2)
+
+		notificationCenter.post(
+			name: AVCaptureSession.interruptionEndedNotification,
+			object: captureSession,
+		)
+		await source.waitUntilIdle()
+		#expect(rebuildCount.withLock { $0 } == 3)
+	}
+
+	@Test
+	func transientRecoveryRetriesUseCappedBackoff() async throws {
+		let scheduledRecoveries = Mutex<[ScheduledRecovery]>([])
+		let rebuildCount = Mutex(0)
+		guard let source = AVDeviceFrameSource(
+			source: Source(
+				connectionType: .videoDevice(id: "video"),
+				defaultName: "Capture Card",
+			),
+			notificationCenter: NotificationCenter(),
+			resolveDevice: { _ in nil },
+			recoveryScheduler: { queue, delay, operation in
+				scheduledRecoveries.withLock {
+					$0.append(ScheduledRecovery(
+						queue: queue,
+						delay: delay,
+						operation: operation,
+					))
+				}
+			},
+			rebuildDispositionOverride: {
+				let attempt = rebuildCount.withLock { count -> Int in
+					count += 1
+					return count
+				}
+				return attempt < AVDeviceFrameSource.recoveryRetryDelays.count + 3 ? .retry : .healthy
+			},
+		) else {
+			Issue.record("Expected an AV device frame source")
+			return
+		}
+
+		await source.waitUntilIdle()
+		var observedDelays: [Duration] = []
+		for _ in 0 ..< AVDeviceFrameSource.recoveryRetryDelays.count + 2 {
+			let nextRecovery: ScheduledRecovery? = scheduledRecoveries.withLock { recoveries in
+				guard !recoveries.isEmpty else { return nil }
+				return recoveries.removeFirst()
+			}
+			let recovery = try #require(nextRecovery)
+			observedDelays.append(recovery.delay)
+			recovery.queue.async(execute: recovery.operation)
+			await source.waitUntilIdle()
+		}
+
+		#expect(observedDelays == AVDeviceFrameSource.recoveryRetryDelays + [.seconds(4), .seconds(4)])
+		#expect(scheduledRecoveries.withLock { $0.isEmpty })
+		#expect(rebuildCount.withLock { $0 } == observedDelays.count + 1)
 	}
 
 	@Test

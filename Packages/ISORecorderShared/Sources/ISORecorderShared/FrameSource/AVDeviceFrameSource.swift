@@ -2,7 +2,27 @@ import AVFoundation
 import Foundation
 import Synchronization
 
+enum AVDeviceCaptureRebuildDisposition: Equatable, Sendable {
+	case healthy
+	case waitingForDevice
+	case retry
+}
+
+typealias AVDeviceCaptureRecoveryScheduler = @Sendable (
+	_ queue: DispatchQueue,
+	_ delay: Duration,
+	_ operation: @escaping @Sendable () -> Void,
+) -> Void
+
 final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
+	static let recoveryRetryDelays: [Duration] = [
+		.milliseconds(250),
+		.milliseconds(500),
+		.seconds(1),
+		.seconds(2),
+		.seconds(4),
+	]
+
 	let id: ConnectionID
 	/// Configured track expectations remain stable across disconnects.
 	let hasAudio: Bool
@@ -27,6 +47,8 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 	private let connectionType: ConnectionID
 	private let resolveDevice: @Sendable (String) -> AVCaptureDevice?
 	private let notificationCenter: NotificationCenter
+	private let recoveryScheduler: AVDeviceCaptureRecoveryScheduler
+	private let rebuildDispositionOverride: (@Sendable () -> AVDeviceCaptureRebuildDisposition)?
 	private var notificationTokens: [NSObjectProtocol] = []
 
 	private let captureSessionQueue = DispatchQueue(
@@ -34,7 +56,7 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 		qos: .userInitiated,
 	)
 	private let captureSessionQueueKey = DispatchSpecificKey<Void>()
-	private let captureSession = AVCaptureSession()
+	private let captureSession: AVCaptureSession
 	private let captureAudioOutput = AVCaptureAudioDataOutput()
 	private let captureVideoOutput = AVCaptureVideoDataOutput()
 	private let delegate = SampleBufferDelegate()
@@ -43,11 +65,22 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 	private var formatConfig: AVDeviceFormatConfig
 	/// Accessed only on `captureSessionQueue`.
 	private var activeVideoDevice: AVCaptureDevice?
+	/// Accessed only on `captureSessionQueue`.
+	private var recoveryRetryCount = 0
+	/// Accessed only on `captureSessionQueue`.
+	private var isRecoveryScheduled = false
+	/// Accessed only on `captureSessionQueue`.
+	private var recoveryGeneration = 0
 
 	init?(
 		source: Source,
 		notificationCenter: NotificationCenter = .default,
 		resolveDevice: @escaping @Sendable (String) -> AVCaptureDevice? = { AVCaptureDevice(uniqueID: $0) },
+		captureSession: AVCaptureSession = AVCaptureSession(),
+		recoveryScheduler: @escaping AVDeviceCaptureRecoveryScheduler = { queue, delay, operation in
+			queue.asyncAfter(deadline: .now() + delay.seconds, execute: operation)
+		},
+		rebuildDispositionOverride: (@Sendable () -> AVDeviceCaptureRebuildDisposition)? = nil,
 	) {
 		guard source.connectionType.videoDeviceID != nil || source.connectionType.audioDeviceID != nil else {
 			return nil
@@ -59,6 +92,9 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 		self.connectionType = source.connectionType
 		self.resolveDevice = resolveDevice
 		self.notificationCenter = notificationCenter
+		self.captureSession = captureSession
+		self.recoveryScheduler = recoveryScheduler
+		self.rebuildDispositionOverride = rebuildDispositionOverride
 		self.formatConfig = source.avDeviceFormatConfig
 
 		captureSessionQueue.setSpecific(key: captureSessionQueueKey, value: ())
@@ -75,8 +111,27 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 			notificationTokens.append(token)
 		}
 
+		let runtimeErrorToken = notificationCenter.addObserver(
+			forName: AVCaptureSession.runtimeErrorNotification,
+			object: captureSession,
+			queue: nil,
+		) { [weak self] notification in
+			let error = notification.userInfo?[AVCaptureSessionErrorKey] as? NSError
+			self?.captureSessionRuntimeError(error)
+		}
+		notificationTokens.append(runtimeErrorToken)
+
+		let interruptionEndedToken = notificationCenter.addObserver(
+			forName: AVCaptureSession.interruptionEndedNotification,
+			object: captureSession,
+			queue: nil,
+		) { [weak self] _ in
+			self?.captureSessionInterruptionEnded()
+		}
+		notificationTokens.append(interruptionEndedToken)
+
 		captureSessionQueue.async { [weak self] in
-			self?.rebuildCaptureSession()
+			self?.recoverCaptureSession(resetBackoff: true)
 		}
 	}
 
@@ -114,15 +169,97 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 		}
 	}
 
+	func waitUntilIdle() async {
+		await withCheckedContinuation { continuation in
+			captureSessionQueue.async {
+				continuation.resume()
+			}
+		}
+	}
+
 	private func deviceConnectionDidChange(deviceID: String) {
 		guard connectionType.containsAVDevice(id: deviceID) else { return }
 
 		captureSessionQueue.async { [weak self] in
-			self?.rebuildCaptureSession()
+			self?.recoverCaptureSession(resetBackoff: true)
 		}
 	}
 
-	private func rebuildCaptureSession() {
+	private func captureSessionRuntimeError(_ error: NSError?) {
+		if let error {
+			log.error("AVDeviceFrameSource: Capture session runtime error", error)
+		} else {
+			log.error("AVDeviceFrameSource: Capture session runtime error")
+		}
+
+		captureSessionQueue.async { [weak self] in
+			self?.scheduleCaptureSessionRecovery()
+		}
+	}
+
+	private func captureSessionInterruptionEnded() {
+		captureSessionQueue.async { [weak self] in
+			guard let self else { return }
+			if self.captureSession.isRunning {
+				self.cancelCaptureSessionRecovery(resetBackoff: true)
+			} else {
+				self.cancelCaptureSessionRecovery(resetBackoff: true)
+				self.scheduleCaptureSessionRecovery()
+			}
+		}
+	}
+
+	private func recoverCaptureSession(resetBackoff: Bool) {
+		dispatchPrecondition(condition: .onQueue(captureSessionQueue))
+		if resetBackoff {
+			cancelCaptureSessionRecovery(resetBackoff: true)
+		}
+
+		let disposition = rebuildDispositionOverride?() ?? rebuildCaptureSession()
+		switch disposition {
+		case .healthy, .waitingForDevice:
+			cancelCaptureSessionRecovery(resetBackoff: true)
+		case .retry:
+			scheduleCaptureSessionRecovery()
+		}
+	}
+
+	private func scheduleCaptureSessionRecovery() {
+		dispatchPrecondition(condition: .onQueue(captureSessionQueue))
+		guard !isRecoveryScheduled else { return }
+
+		let delayIndex = min(recoveryRetryCount, Self.recoveryRetryDelays.count - 1)
+		let delay = Self.recoveryRetryDelays[delayIndex]
+		if recoveryRetryCount < Self.recoveryRetryDelays.count {
+			recoveryRetryCount += 1
+		}
+		isRecoveryScheduled = true
+		recoveryGeneration &+= 1
+		let generation = recoveryGeneration
+		recoveryScheduler(captureSessionQueue, delay) { [weak self] in
+			guard let self else { return }
+			self.runScheduledCaptureSessionRecovery(generation: generation)
+		}
+	}
+
+	private func runScheduledCaptureSessionRecovery(generation: Int) {
+		dispatchPrecondition(condition: .onQueue(captureSessionQueue))
+		guard isRecoveryScheduled, recoveryGeneration == generation else { return }
+
+		isRecoveryScheduled = false
+		recoverCaptureSession(resetBackoff: false)
+	}
+
+	private func cancelCaptureSessionRecovery(resetBackoff: Bool) {
+		dispatchPrecondition(condition: .onQueue(captureSessionQueue))
+		isRecoveryScheduled = false
+		recoveryGeneration &+= 1
+		if resetBackoff {
+			recoveryRetryCount = 0
+		}
+	}
+
+	private func rebuildCaptureSession() -> AVDeviceCaptureRebuildDisposition {
 		dispatchPrecondition(condition: .onQueue(captureSessionQueue))
 
 		availability.withLock {
@@ -165,8 +302,20 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 			if captureSession.isRunning {
 				captureSession.stopRunning()
 			}
-			log.warning("AVDeviceFrameSource: No configured capture devices are currently available")
-			return
+
+			let disposition = captureSessionRebuildDisposition(
+				resolvedAudio: devices.audio != nil,
+				configuredAudio: hasAudio,
+				resolvedVideo: devices.video != nil,
+				configuredVideo: hasVideo,
+				isRunning: false,
+			)
+			if disposition == .waitingForDevice {
+				log.warning("AVDeviceFrameSource: No configured capture devices are currently available")
+			} else {
+				log.error("AVDeviceFrameSource: Available capture devices could not be configured")
+			}
+			return disposition
 		}
 
 		if !captureSession.isRunning {
@@ -182,6 +331,14 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 				log.error("AVDeviceFrameSource: Failed to configure video device", error)
 			}
 		}
+
+		return captureSessionRebuildDisposition(
+			resolvedAudio: devices.audio != nil,
+			configuredAudio: hasAudio,
+			resolvedVideo: devices.video != nil,
+			configuredVideo: hasVideo,
+			isRunning: captureSession.isRunning,
+		)
 	}
 
 	private func addInputs(for devices: [AVCaptureDevice]) -> [String: AVCaptureDeviceInput] {
@@ -414,6 +571,24 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 struct ResolvedAVDevices<Device> {
 	var video: Device?
 	var audio: Device?
+}
+
+func captureSessionRebuildDisposition(
+	resolvedAudio: Bool,
+	configuredAudio: Bool,
+	resolvedVideo: Bool,
+	configuredVideo: Bool,
+	isRunning: Bool,
+) -> AVDeviceCaptureRebuildDisposition {
+	let hasResolvedTrack = resolvedAudio || resolvedVideo
+	guard hasResolvedTrack else { return .waitingForDevice }
+
+	let hasConfiguredTrack = configuredAudio || configuredVideo
+	guard hasConfiguredTrack, isRunning else { return .retry }
+
+	let hasConfigurationFailure = (resolvedAudio && !configuredAudio)
+		|| (resolvedVideo && !configuredVideo)
+	return hasConfigurationFailure ? .retry : .healthy
 }
 
 func resolveConfiguredAVDevices<Device>(
