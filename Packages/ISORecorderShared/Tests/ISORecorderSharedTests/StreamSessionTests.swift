@@ -728,10 +728,12 @@ struct StreamSessionTests {
 		let recordingDirectory = localTempDir.appendingPathComponent("blocked")
 		#expect(FileManager.default.createFile(atPath: recordingDirectory.path, contents: Data()))
 
-		let writerAttempted = Mutex(false)
+		let clock = TestClock()
+		let writerAttemptDateReads = Mutex(0)
 		try await withDependencies {
+			$0.continuousClock = clock
 			$0.date = DateGenerator {
-				writerAttempted.withLock { $0 = true }
+				writerAttemptDateReads.withLock { $0 += 1 }
 				return Date(timeIntervalSince1970: 1_000_000)
 			}
 			$0.calendar = Calendar(identifier: .gregorian)
@@ -759,18 +761,36 @@ struct StreamSessionTests {
 				presentationTime: CMTime(value: 30, timescale: 30),
 			)))
 
-			while !writerAttempted.withLock({ $0 }) {
+			while writerAttemptDateReads.withLock({ $0 }) == 0 {
 				await Task.yield()
 			}
 
 			let failedInfo = await failedInfoTask.value
 			#expect(failedInfo?.wasInterrupted == true)
+			let dateReadsAfterFailure = writerAttemptDateReads.withLock { $0 }
+
+			for i in 0 ..< 10 {
+				mockSource.send(.audio(TestAudioFrame(
+					presentationTime: CMTime(value: CMTimeValue(96000 + i * 960), timescale: 48000),
+				)))
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(60 + i), timescale: 30),
+				)))
+			}
+			let throttledInfo = await session.infoPublisher.first {
+				$0.droppedAudioFrameCount >= 11 && $0.droppedVideoFrameCount >= 11
+			}
+			#expect(throttledInfo != nil)
+			#expect(writerAttemptDateReads.withLock { $0 } == dateReadsAfterFailure)
 
 			try FileManager.default.removeItem(at: recordingDirectory)
 			try FileManager.default.createDirectory(
 				at: recordingDirectory,
 				withIntermediateDirectories: true,
 			)
+			await Task.megaYield()
+			await clock.advance(by: StreamSession.writerRetryDelay)
+			await Task.megaYield()
 
 			for i in 0 ..< 30 {
 				let audioTime = CMTime(value: CMTimeValue(480_000 + i * 960), timescale: 48000)
@@ -789,6 +809,7 @@ struct StreamSessionTests {
 				$0.audioState == .recording && $0.videoState == .recording
 			}
 			#expect(health?.wasInterrupted == true)
+			#expect(writerAttemptDateReads.withLock { $0 } > dateReadsAfterFailure)
 
 			await session.stop()
 		}

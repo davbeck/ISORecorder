@@ -84,6 +84,7 @@ public actor StreamSession {
 	private var receivedAudioSinceHealthCheck = false
 	private var receivedVideoSinceHealthCheck = false
 	private nonisolated let sourceDropAccumulator = SourceDropAccumulator()
+	private var writerRetryTasks: [WriterRetryScope: Task<Void, Never>] = [:]
 
 	private var infoContinuations: [UUID: AsyncStream<StreamSessionInfo>.Continuation] = [:]
 
@@ -141,6 +142,7 @@ public actor StreamSession {
 	}
 
 	static let sourceHealthCheckInterval: Duration = .seconds(3)
+	static let writerRetryDelay: Duration = .seconds(1)
 
 	private var nextWriterFinalizationID = 0
 	private var writerFinalizationTasks: [Int: Task<Void, Never>] = [:]
@@ -154,6 +156,7 @@ public actor StreamSession {
 	}
 
 	private func resetInfo() {
+		cancelWriterRetries()
 		let hasVideoGaps = info.hasVideoGaps
 		let hasAudioGaps = info.hasAudioGaps
 		let wasInterrupted = info.wasInterrupted
@@ -318,6 +321,7 @@ public actor StreamSession {
 
 	private func completeStop() async {
 		applyAccumulatedSourceDrops()
+		cancelWriterRetries()
 		closeCurrentWriterSessions()
 		await waitForWriterFinalizations()
 		lifecycle = .stopped
@@ -378,6 +382,49 @@ public actor StreamSession {
 		pendingCombinedAudioFrames.removeAll()
 		pendingCombinedVideoFrames.removeAll()
 		resetInfo()
+	}
+
+	private func writerRetryScope(for track: RecordingTrack) -> WriterRetryScope {
+		if shouldUseCombinedWriter {
+			return .combined
+		}
+
+		switch track {
+		case .audio:
+			return .audio
+		case .video:
+			return .video
+		}
+	}
+
+	private func isWaitingToRetry(_ track: RecordingTrack) -> Bool {
+		writerRetryTasks[writerRetryScope(for: track)] != nil
+	}
+
+	private func beginWriterRetry(for track: RecordingTrack) {
+		let scope = writerRetryScope(for: track)
+		guard writerRetryTasks[scope] == nil else { return }
+
+		let clock = clock
+		writerRetryTasks[scope] = Task { [weak self] in
+			do {
+				try await clock.sleep(for: Self.writerRetryDelay)
+			} catch {
+				return
+			}
+			await self?.writerRetryDidComplete(scope)
+		}
+	}
+
+	private func writerRetryDidComplete(_ scope: WriterRetryScope) {
+		writerRetryTasks[scope] = nil
+	}
+
+	private func cancelWriterRetries() {
+		for task in writerRetryTasks.values {
+			task.cancel()
+		}
+		writerRetryTasks.removeAll()
 	}
 
 	private var audioWriterSession: AudioWriterSession? {
@@ -465,6 +512,11 @@ public actor StreamSession {
 				switch frame {
 				case let .audio(frame):
 					do {
+						if isWaitingToRetry(.audio) {
+							recordDroppedFrame(media: .audio)
+							continue
+						}
+
 						guard let sampleBuffer = frame.sampleBuffer else {
 							log.error("Could not create an audio sample buffer; dropping the frame")
 							recordDroppedFrame(media: .audio)
@@ -515,12 +567,18 @@ public actor StreamSession {
 						return
 					} catch {
 						log.error(error)
+						beginWriterRetry(for: .audio)
 						didFailWriting(.audio)
 						audioWriterSession = nil
-						resetCombinedWriterAfterFailure()
+						resetCombinedWriterAfterFailure(failedTrack: .audio)
 					}
 				case let .video(frame):
 					do {
+						if isWaitingToRetry(.video) {
+							recordDroppedFrame(media: .video)
+							continue
+						}
+
 						let presentationTime = frame.presentationTime
 						let presentationEndTime = presentationTime + frame.duration
 
@@ -570,9 +628,10 @@ public actor StreamSession {
 						return
 					} catch {
 						log.error(error)
+						beginWriterRetry(for: .video)
 						didFailWriting(.video)
 						videoWriterSession = nil
-						resetCombinedWriterAfterFailure()
+						resetCombinedWriterAfterFailure(failedTrack: .video)
 					}
 				}
 			}
@@ -739,7 +798,22 @@ public actor StreamSession {
 		}
 	}
 
-	private func resetCombinedWriterAfterFailure() {
+	private func resetCombinedWriterAfterFailure(failedTrack: RecordingTrack) {
+		let pendingAudioCount = pendingCombinedAudioFrames.count
+		let pendingVideoCount = pendingCombinedVideoFrames.count
+		if shouldUseCombinedWriter {
+			recordDroppedFrames(
+				media: .audio,
+				count: pendingAudioCount == 0 && failedTrack == .audio ? 1 : pendingAudioCount,
+			)
+			recordDroppedFrames(
+				media: .video,
+				count: pendingVideoCount == 0 && failedTrack == .video ? 1 : pendingVideoCount,
+			)
+		} else {
+			recordDroppedFrame(media: failedTrack.dropMedia)
+		}
+
 		combinedWriterSession = nil
 		pendingCombinedAudioFrames.removeAll()
 		pendingCombinedVideoFrames.removeAll()
@@ -881,9 +955,24 @@ private func frameRate(for frameDuration: CMTime) -> Double? {
 	return 1 / seconds
 }
 
-private enum RecordingTrack {
+private enum RecordingTrack: Equatable {
 	case audio
 	case video
+
+	var dropMedia: FrameSourceDrop.Media {
+		switch self {
+		case .audio:
+			return .audio
+		case .video:
+			return .video
+		}
+	}
+}
+
+private enum WriterRetryScope: Hashable {
+	case audio
+	case video
+	case combined
 }
 
 private final class SourceDropAccumulator: Sendable {
