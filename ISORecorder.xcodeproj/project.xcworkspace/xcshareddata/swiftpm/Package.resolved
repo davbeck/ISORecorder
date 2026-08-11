@@ -140,7 +140,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/davbeck/swift-propresenter.git",
       "state" : {
-        "revision" : "4f572c5d67b83b13393326b742f74e9149e09a9c"
+        "revision" : "7c934aecdeab0d0e330911fd8135f0e639777606"
       }
     },
     {
