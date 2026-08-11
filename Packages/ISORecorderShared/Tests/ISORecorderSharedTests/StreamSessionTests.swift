@@ -375,7 +375,7 @@ struct StreamSessionTests {
 	}
 
 	@Test
-	func combinedRecordingReportsPendingVideoOverflow() async throws {
+	func combinedRecordingFallsBackToVideoWhenAudioIsMissing() async throws {
 		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
@@ -393,26 +393,33 @@ struct StreamSessionTests {
 				recordingOutputMode: .combinedAudioVideo,
 				recordingDirectory: localTempDir,
 			)
-			let gapTask = Task {
-				await session.infoPublisher.first(where: \.hasVideoGaps)
-			}
-
 			await session.start()
 
-			for frameNumber in 0 ..< 9 {
+			for frameNumber in 0 ..< 30 {
 				mockSource.send(.video(TestVideoFrame(
 					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
 					resolution: CGSize(width: 16, height: 16),
 				)))
 			}
 
-			#expect(await gapTask.value?.hasVideoGaps == true)
+			let info = await session.infoPublisher.first {
+				$0.audioState == .failed &&
+					$0.videoState == .recording &&
+					($0.videoInfo?.lastTime ?? .zero) >= CMTime(value: 30, timescale: 30)
+			}
+			#expect(info?.wasInterrupted == true)
 			await session.stop()
 		}
+
+		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
+		let result = try await FFprobeValidator().probe(movFile)
+		#expect(result.streams.first { $0.codecType == "video" }?.frameCount == 30)
+		#expect(result.streams.contains { $0.codecType == "audio" } == false)
+		#expect(try await FFprobeValidator().validateIntegrity(movFile))
 	}
 
 	@Test
-	func combinedRecordingReportsPendingAudioOverflow() async throws {
+	func combinedRecordingFallsBackToAudioWhenVideoIsMissing() async throws {
 		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
 		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
@@ -430,21 +437,109 @@ struct StreamSessionTests {
 				recordingOutputMode: .combinedAudioVideo,
 				recordingDirectory: localTempDir,
 			)
-			let gapTask = Task {
-				await session.infoPublisher.first(where: \.hasAudioGaps)
-			}
-
 			await session.start()
 
-			for frameNumber in 0 ..< 251 {
+			for frameNumber in 0 ..< 50 {
 				mockSource.send(.audio(TestAudioFrame(
 					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 50),
 				)))
 			}
 
-			#expect(await gapTask.value?.hasAudioGaps == true)
+			let info = await session.infoPublisher.first {
+				$0.videoState == .failed &&
+					$0.audioState == .recording &&
+					($0.audioInfo?.lastTime ?? .zero) >= CMTime(value: 50, timescale: 50)
+			}
+			#expect(info?.wasInterrupted == true)
 			await session.stop()
 		}
+
+		let m4aFile = try findOutputFile(in: localTempDir, extension: "m4a")
+		let result = try await FFprobeValidator().probe(m4aFile)
+		#expect(result.streams.contains { $0.codecType == "audio" && $0.codecName == "aac" })
+		#expect(try await FFprobeValidator().validateIntegrity(m4aFile))
+	}
+
+	@Test
+	func combinedRecordingRecoversAfterVideoOnlyFallback() async throws {
+		let mockSource = MockFrameSource(hasAudio: true, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+		let dateCounter = Mutex<Int>(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+
+		await withDependencies {
+			$0.date = DateGenerator {
+				let offset = dateCounter.withLock { value -> Int in
+					defer { value += 1 }
+					return value
+				}
+				return baseDate.addingTimeInterval(Double(offset))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .videoDevice(id: "video", audioID: "audio"),
+				frameSource: mockSource,
+				activeItem: "TestItem",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(format: .aac(bitrate: 128_000)),
+				recordingOutputMode: .combinedAudioVideo,
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+
+			for frameNumber in 0 ..< 30 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(frameNumber), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+			_ = await session.infoPublisher.first {
+				$0.audioState == .failed &&
+					$0.videoState == .recording &&
+					($0.videoInfo?.lastTime ?? .zero) >= CMTime(value: 30, timescale: 30)
+			}
+
+			for frameNumber in 0 ..< 30 {
+				mockSource.send(.audio(TestAudioFrame(
+					presentationTime: CMTime(value: CMTimeValue(48000 + frameNumber * 960), timescale: 48000),
+				)))
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + frameNumber), timescale: 30),
+					resolution: CGSize(width: 320, height: 180),
+				)))
+			}
+
+			let info = await session.infoPublisher.first {
+				$0.audioState == .recording &&
+					$0.videoState == .recording &&
+					($0.videoInfo?.lastTime ?? .zero) >= CMTime(value: 60, timescale: 30)
+			}
+			#expect(info?.wasInterrupted == true)
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		#expect(movFiles.count == 2)
+
+		let validator = FFprobeValidator()
+		var videoOnlyCount = 0
+		var combinedCount = 0
+		for movFile in movFiles {
+			let result = try await validator.probe(movFile)
+			let hasVideo = result.streams.contains { $0.codecType == "video" }
+			let hasAudio = result.streams.contains { $0.codecType == "audio" }
+			if hasVideo, hasAudio {
+				combinedCount += 1
+			} else if hasVideo {
+				videoOnlyCount += 1
+			}
+			#expect(try await validator.validateIntegrity(movFile))
+		}
+		#expect(videoOnlyCount == 1)
+		#expect(combinedCount == 1)
 	}
 
 	@Test

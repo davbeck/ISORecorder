@@ -439,7 +439,8 @@ public actor StreamSession {
 	// A device can advertise both tracks while temporarily delivering only one.
 	// Keep a short startup window without retaining sample buffers indefinitely.
 	private static let maximumPendingCombinedAudioFrames = 250
-	private static let maximumPendingCombinedVideoFrames = 8
+	private static let maximumPendingCombinedVideoFrames = 120
+	private static let combinedTrackStartupWindow = CMTime(seconds: 1, preferredTimescale: 600)
 
 	private func run(started: CheckedContinuation<Void, Never>) async {
 		var started: CheckedContinuation<Void, Never>? = started
@@ -597,12 +598,17 @@ public actor StreamSession {
 	}
 
 	private func recordDroppedFrame(media: FrameSourceDrop.Media) {
+		recordDroppedFrames(media: media, count: 1)
+	}
+
+	private func recordDroppedFrames(media: FrameSourceDrop.Media, count: Int) {
+		guard count > 0 else { return }
 		switch media {
 		case .audio:
-			info.droppedAudioFrameCount += 1
+			info.droppedAudioFrameCount += count
 			info.hasAudioGaps = true
 		case .video:
-			info.droppedVideoFrameCount += 1
+			info.droppedVideoFrameCount += count
 			info.hasVideoGaps = true
 		}
 		info.wasInterrupted = true
@@ -612,6 +618,37 @@ public actor StreamSession {
 	private func appendCombinedAudio(_ frame: PendingAudioFrame) async throws {
 		if shouldSkipAudioFrame(frame) {
 			return
+		}
+
+		if let existing = audioWriterSession {
+			let writerSession: AudioWriterSession
+			if existing.isValid(for: frame.presentationTime),
+			   existing.sampleRate == frame.sampleRate,
+			   existing.numberOfChannels == frame.numberOfChannels
+			{
+				writerSession = existing
+			} else {
+				writerSession = try AudioWriterSession(
+					startTime: frame.presentationTime,
+					name: activeItem,
+					sampleRate: frame.sampleRate,
+					numberOfChannels: frame.numberOfChannels,
+					encodingConfig: audioEncodingConfig,
+					recordingDirectory: recordingDirectory,
+				)
+				audioWriterSession = writerSession
+				info.startAudio(at: frame.presentationTime)
+			}
+
+			try await writerSession.appendAudio(frame.sampleBuffer)
+			didAppendAudio(at: frame.presentationTime, through: frame.presentationEndTime)
+			return
+		}
+
+		// The other track has returned after a degraded video-only interval.
+		// Finalize that file and hold this frame for the next combined writer.
+		if videoWriterSession != nil {
+			videoWriterSession = nil
 		}
 
 		if let existing = combinedWriterSession,
@@ -629,12 +666,41 @@ public actor StreamSession {
 
 		enqueuePendingCombinedAudio(frame)
 		try await startCombinedWriterIfPossible()
+		try await startAudioFallbackIfNeeded()
 	}
 
 	private func appendCombinedVideo(_ frame: PendingVideoFrame) async throws {
 		if let lastAppendedVideoPresentationTime, frame.presentationTime <= lastAppendedVideoPresentationTime {
 			log.debug("video frame too soon, skipping")
 			return
+		}
+
+		if let existing = videoWriterSession {
+			let writerSession: VideoWriterSession
+			if existing.isValid(for: frame.presentationTime), existing.size == frame.size {
+				writerSession = existing
+			} else {
+				writerSession = try VideoWriterSession(
+					startTime: frame.presentationTime,
+					name: activeItem,
+					size: frame.size,
+					expectedFrameRate: frameRate(for: frame.presentationEndTime - frame.presentationTime),
+					encodingConfig: videoEncodingConfig,
+					recordingDirectory: recordingDirectory,
+				)
+				videoWriterSession = writerSession
+				info.startVideo(at: frame.presentationTime)
+			}
+
+			try await writerSession.appendVideo(frame.sampleBuffer)
+			didAppendVideo(at: frame.presentationTime, through: frame.presentationEndTime)
+			return
+		}
+
+		// The other track has returned after a degraded audio-only interval.
+		// Finalize that file and hold this frame for the next combined writer.
+		if audioWriterSession != nil {
+			audioWriterSession = nil
 		}
 
 		if let existing = combinedWriterSession,
@@ -652,6 +718,7 @@ public actor StreamSession {
 
 		enqueuePendingCombinedVideo(frame)
 		try await startCombinedWriterIfPossible()
+		try await startVideoFallbackIfNeeded()
 	}
 
 	private func enqueuePendingCombinedAudio(_ frame: PendingAudioFrame) {
@@ -659,8 +726,7 @@ public actor StreamSession {
 		let overflow = pendingCombinedAudioFrames.count - Self.maximumPendingCombinedAudioFrames
 		if overflow > 0 {
 			pendingCombinedAudioFrames.removeFirst(overflow)
-			info.hasAudioGaps = true
-			publishInfo()
+			recordDroppedFrames(media: .audio, count: overflow)
 		}
 	}
 
@@ -669,8 +735,7 @@ public actor StreamSession {
 		let overflow = pendingCombinedVideoFrames.count - Self.maximumPendingCombinedVideoFrames
 		if overflow > 0 {
 			pendingCombinedVideoFrames.removeFirst(overflow)
-			info.hasVideoGaps = true
-			publishInfo()
+			recordDroppedFrames(media: .video, count: overflow)
 		}
 	}
 
@@ -724,6 +789,79 @@ public actor StreamSession {
 		}
 
 		pendingCombinedAudioFrames.removeAll()
+		pendingCombinedVideoFrames.removeAll()
+	}
+
+	private func startAudioFallbackIfNeeded() async throws {
+		guard combinedWriterSession == nil,
+		      audioWriterSession == nil,
+		      pendingCombinedVideoFrames.isEmpty,
+		      let firstFrame = pendingCombinedAudioFrames.first,
+		      let lastFrame = pendingCombinedAudioFrames.last,
+		      lastFrame.presentationEndTime - firstFrame.presentationTime >= Self.combinedTrackStartupWindow
+		else { return }
+
+		let writerSession = try AudioWriterSession(
+			startTime: firstFrame.presentationTime,
+			name: activeItem,
+			sampleRate: firstFrame.sampleRate,
+			numberOfChannels: firstFrame.numberOfChannels,
+			encodingConfig: audioEncodingConfig,
+			recordingDirectory: recordingDirectory,
+		)
+		audioWriterSession = writerSession
+		info.startAudio(at: firstFrame.presentationTime)
+		info.videoState = .failed
+		info.wasInterrupted = true
+
+		for audioFrame in pendingCombinedAudioFrames {
+			if shouldSkipAudioFrame(audioFrame) {
+				continue
+			}
+			guard writerSession.sampleRate == audioFrame.sampleRate,
+			      writerSession.numberOfChannels == audioFrame.numberOfChannels
+			else {
+				recordDroppedFrame(media: .audio)
+				continue
+			}
+			try await writerSession.appendAudio(audioFrame.sampleBuffer)
+			didAppendAudio(at: audioFrame.presentationTime, through: audioFrame.presentationEndTime)
+		}
+
+		pendingCombinedAudioFrames.removeAll()
+	}
+
+	private func startVideoFallbackIfNeeded() async throws {
+		guard combinedWriterSession == nil,
+		      videoWriterSession == nil,
+		      pendingCombinedAudioFrames.isEmpty,
+		      let firstFrame = pendingCombinedVideoFrames.first,
+		      let lastFrame = pendingCombinedVideoFrames.last,
+		      lastFrame.presentationEndTime - firstFrame.presentationTime >= Self.combinedTrackStartupWindow
+		else { return }
+
+		let writerSession = try VideoWriterSession(
+			startTime: firstFrame.presentationTime,
+			name: activeItem,
+			size: firstFrame.size,
+			expectedFrameRate: frameRate(for: firstFrame.presentationEndTime - firstFrame.presentationTime),
+			encodingConfig: videoEncodingConfig,
+			recordingDirectory: recordingDirectory,
+		)
+		videoWriterSession = writerSession
+		info.startVideo(at: firstFrame.presentationTime)
+		info.audioState = .failed
+		info.wasInterrupted = true
+
+		for videoFrame in pendingCombinedVideoFrames {
+			guard writerSession.size == videoFrame.size else {
+				recordDroppedFrame(media: .video)
+				continue
+			}
+			try await writerSession.appendVideo(videoFrame.sampleBuffer)
+			didAppendVideo(at: videoFrame.presentationTime, through: videoFrame.presentationEndTime)
+		}
+
 		pendingCombinedVideoFrames.removeAll()
 	}
 
