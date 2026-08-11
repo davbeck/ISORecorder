@@ -1,150 +1,248 @@
 import AVFoundation
+import Foundation
+import Synchronization
 
-actor AVDeviceFrameSource: FrameSource {
+final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 	let id: ConnectionID
+	/// Configured track expectations remain stable across disconnects.
+	let hasAudio: Bool
+	let hasVideo: Bool
 
-	let videoDevice: AVCaptureDevice?
-	let audioDevice: AVCaptureDevice?
+	private struct Availability: Sendable {
+		var audio = false
+		var video = false
+	}
 
-	nonisolated let name: String
+	private let availability = Mutex(Availability())
 
-	nonisolated let connectionType: ConnectionID
+	/// Whether the configured endpoint is currently connected to the session.
+	var availableAudio: Bool {
+		availability.withLock(\.audio)
+	}
 
-	nonisolated let hasAudio: Bool
+	var availableVideo: Bool {
+		availability.withLock(\.video)
+	}
 
-	nonisolated let hasVideo: Bool
+	private let connectionType: ConnectionID
+	private let resolveDevice: @Sendable (String) -> AVCaptureDevice?
+	private let notificationCenter: NotificationCenter
+	private var notificationTokens: [NSObjectProtocol] = []
 
-	let captureSession = AVCaptureSession()
-	let captureAudioOutput = AVCaptureAudioDataOutput()
-	let captureVideoOutput = AVCaptureVideoDataOutput()
-	let delegate = SampleBufferDelegate()
+	private let captureSessionQueue = DispatchQueue(
+		label: "AVDeviceFrameSource.captureSession",
+		qos: .userInitiated,
+	)
+	private let captureSessionQueueKey = DispatchSpecificKey<Void>()
+	private let captureSession = AVCaptureSession()
+	private let captureAudioOutput = AVCaptureAudioDataOutput()
+	private let captureVideoOutput = AVCaptureVideoDataOutput()
+	private let delegate = SampleBufferDelegate()
 
-	init?(source: Source) {
-		let videoDeviceID = source.connectionType.videoDeviceID
-		let audioDeviceID = source.connectionType.audioDeviceID
-		let videoDevice = videoDeviceID
-			.flatMap(AVCaptureDevice.init(uniqueID:))
-			.flatMap { $0.hasMediaType(.video) ? $0 : nil }
-		let audioDevice = audioDeviceID
-			.flatMap(AVCaptureDevice.init(uniqueID:))
-			.flatMap { $0.hasMediaType(.audio) ? $0 : nil }
+	/// Accessed only on `captureSessionQueue`.
+	private var formatConfig: AVDeviceFormatConfig
+	/// Accessed only on `captureSessionQueue`.
+	private var activeVideoDevice: AVCaptureDevice?
 
-		guard
-			videoDeviceID == nil || videoDevice != nil,
-			audioDeviceID == nil || audioDevice != nil,
-			videoDevice != nil || audioDevice != nil
-		else { return nil }
-
-		self.id = source.connectionType
-		self.videoDevice = videoDevice
-		self.audioDevice = audioDevice
-
-		self.name = source.name
-		self.connectionType = source.connectionType
-
-		self.hasAudio = audioDevice != nil
-		self.hasVideo = videoDevice != nil
-
-		let formatConfig = source.avDeviceFormatConfig
-		var isConfiguring = false
-
-		do {
-			captureSession.beginConfiguration()
-			isConfiguring = true
-
-			var inputsByDeviceID: [String: AVCaptureDeviceInput] = [:]
-			for device in [videoDevice, audioDevice].compactMap(\.self)
-				where inputsByDeviceID[device.uniqueID] == nil
-			{
-				let captureDeviceInput = try AVCaptureDeviceInput(device: device)
-				guard captureSession.canAddInput(captureDeviceInput) else {
-					throw ConfigurationError.cannotAddInput(device.localizedName)
-				}
-				captureSession.addInputWithNoConnections(captureDeviceInput)
-				inputsByDeviceID[device.uniqueID] = captureDeviceInput
-			}
-
-			if let audioDevice,
-			   let audioInput = inputsByDeviceID[audioDevice.uniqueID]
-			{
-				captureAudioOutput.setSampleBufferDelegate(
-					delegate,
-					queue: delegate.queue,
-				)
-				guard captureSession.canAddOutput(captureAudioOutput) else {
-					throw ConfigurationError.cannotAddOutput(.audio)
-				}
-				captureSession.addOutputWithNoConnections(captureAudioOutput)
-
-				let audioPorts = audioInput.ports.filter { $0.mediaType == .audio }
-				let audioConnection = AVCaptureConnection(
-					inputPorts: audioPorts,
-					output: captureAudioOutput,
-				)
-				guard !audioPorts.isEmpty,
-				      captureSession.canAddConnection(audioConnection)
-				else {
-					throw ConfigurationError.cannotAddConnection(.audio)
-				}
-				captureSession.addConnection(audioConnection)
-			}
-
-			if let videoDevice,
-			   let videoInput = inputsByDeviceID[videoDevice.uniqueID]
-			{
-				captureVideoOutput.setSampleBufferDelegate(
-					delegate,
-					queue: delegate.queue,
-				)
-				guard captureSession.canAddOutput(captureVideoOutput) else {
-					throw ConfigurationError.cannotAddOutput(.video)
-				}
-				captureSession.addOutputWithNoConnections(captureVideoOutput)
-
-				let videoPorts = videoInput.ports.filter { $0.mediaType == .video }
-				let videoConnection = AVCaptureConnection(
-					inputPorts: videoPorts,
-					output: captureVideoOutput,
-				)
-				guard !videoPorts.isEmpty,
-				      captureSession.canAddConnection(videoConnection)
-				else {
-					throw ConfigurationError.cannotAddConnection(.video)
-				}
-				captureSession.addConnection(videoConnection)
-			}
-
-			captureSession.commitConfiguration()
-			isConfiguring = false
-			captureSession.startRunning()
-			// On macOS, startRunning() applies the session preset, so choose the
-			// device format afterward to keep it from being overwritten.
-			if let videoDevice {
-				try Self.configure(device: videoDevice, formatConfig: formatConfig)
-			}
-		} catch {
-			if isConfiguring {
-				captureSession.commitConfiguration()
-			}
-			log.error("AVDeviceFrameSource: Failed to configure device: \(error)")
+	init?(
+		source: Source,
+		notificationCenter: NotificationCenter = .default,
+		resolveDevice: @escaping @Sendable (String) -> AVCaptureDevice? = { AVCaptureDevice(uniqueID: $0) },
+	) {
+		guard source.connectionType.videoDeviceID != nil || source.connectionType.audioDeviceID != nil else {
 			return nil
 		}
-	}
 
-	func update(formatConfig: AVDeviceFormatConfig) {
-		guard let videoDevice else { return }
+		self.id = source.connectionType
+		self.hasAudio = source.connectionType.audioDeviceID != nil
+		self.hasVideo = source.connectionType.videoDeviceID != nil
+		self.connectionType = source.connectionType
+		self.resolveDevice = resolveDevice
+		self.notificationCenter = notificationCenter
+		self.formatConfig = source.avDeviceFormatConfig
 
-		do {
-			try Self.configure(device: videoDevice, formatConfig: formatConfig)
-		} catch {
-			log.error("AVDeviceFrameSource: Failed to update device format", error)
+		captureSessionQueue.setSpecific(key: captureSessionQueueKey, value: ())
+
+		for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+			let token = notificationCenter.addObserver(
+				forName: name,
+				object: nil,
+				queue: nil,
+			) { [weak self] notification in
+				guard let device = notification.object as? AVCaptureDevice else { return }
+				self?.deviceConnectionDidChange(deviceID: device.uniqueID)
+			}
+			notificationTokens.append(token)
+		}
+
+		captureSessionQueue.async { [weak self] in
+			self?.rebuildCaptureSession()
 		}
 	}
 
-	private enum ConfigurationError: Error {
-		case cannotAddInput(String)
-		case cannotAddOutput(AVMediaType)
-		case cannotAddConnection(AVMediaType)
+	deinit {
+		for token in notificationTokens {
+			notificationCenter.removeObserver(token)
+		}
+		delegate.finish()
+
+		let stopCaptureSession = {
+			if self.captureSession.isRunning {
+				self.captureSession.stopRunning()
+			}
+		}
+		if DispatchQueue.getSpecific(key: captureSessionQueueKey) != nil {
+			stopCaptureSession()
+		} else {
+			captureSessionQueue.sync(execute: stopCaptureSession)
+		}
+	}
+
+	func update(formatConfig: AVDeviceFormatConfig) async {
+		await withCheckedContinuation { continuation in
+			captureSessionQueue.async {
+				self.formatConfig = formatConfig
+				if let activeVideoDevice = self.activeVideoDevice {
+					do {
+						try Self.configure(device: activeVideoDevice, formatConfig: formatConfig)
+					} catch {
+						log.error("AVDeviceFrameSource: Failed to update device format", error)
+					}
+				}
+				continuation.resume()
+			}
+		}
+	}
+
+	private func deviceConnectionDidChange(deviceID: String) {
+		guard connectionType.containsAVDevice(id: deviceID) else { return }
+
+		captureSessionQueue.async { [weak self] in
+			self?.rebuildCaptureSession()
+		}
+	}
+
+	private func rebuildCaptureSession() {
+		dispatchPrecondition(condition: .onQueue(captureSessionQueue))
+
+		availability.withLock {
+			$0.audio = false
+			$0.video = false
+		}
+		activeVideoDevice = nil
+
+		captureSession.beginConfiguration()
+		for output in captureSession.outputs {
+			captureSession.removeOutput(output)
+		}
+		for input in captureSession.inputs {
+			captureSession.removeInput(input)
+		}
+
+		let devices = resolveConfiguredAVDevices(
+			for: connectionType,
+			resolveDevice: resolveDevice,
+			supportsMediaType: { $0.hasMediaType($1) },
+		)
+		let inputsByDeviceID = addInputs(for: [devices.video, devices.audio].compactMap(\.self))
+
+		let hasAudio = devices.audio
+			.flatMap { inputsByDeviceID[$0.uniqueID] }
+			.map(addAudioOutput(input:)) ?? false
+		let hasVideo = devices.video
+			.flatMap { inputsByDeviceID[$0.uniqueID] }
+			.map(addVideoOutput(input:)) ?? false
+
+		captureSession.commitConfiguration()
+
+		availability.withLock {
+			$0.audio = hasAudio
+			$0.video = hasVideo
+		}
+		activeVideoDevice = hasVideo ? devices.video : nil
+
+		guard hasAudio || hasVideo else {
+			if captureSession.isRunning {
+				captureSession.stopRunning()
+			}
+			log.warning("AVDeviceFrameSource: No configured capture devices are currently available")
+			return
+		}
+
+		if !captureSession.isRunning {
+			captureSession.startRunning()
+		}
+
+		// On macOS, startRunning() applies the session preset, so choose the
+		// device format afterward to keep it from being overwritten.
+		if let activeVideoDevice {
+			do {
+				try Self.configure(device: activeVideoDevice, formatConfig: formatConfig)
+			} catch {
+				log.error("AVDeviceFrameSource: Failed to configure video device", error)
+			}
+		}
+	}
+
+	private func addInputs(for devices: [AVCaptureDevice]) -> [String: AVCaptureDeviceInput] {
+		var inputsByDeviceID: [String: AVCaptureDeviceInput] = [:]
+
+		for device in devices where inputsByDeviceID[device.uniqueID] == nil {
+			do {
+				let input = try AVCaptureDeviceInput(device: device)
+				guard captureSession.canAddInput(input) else {
+					log.error("AVDeviceFrameSource: Cannot add input for \(device.localizedName)")
+					continue
+				}
+				captureSession.addInputWithNoConnections(input)
+				inputsByDeviceID[device.uniqueID] = input
+			} catch {
+				log.error("AVDeviceFrameSource: Failed to create input for \(device.localizedName)", error)
+			}
+		}
+
+		return inputsByDeviceID
+	}
+
+	private func addAudioOutput(input: AVCaptureDeviceInput) -> Bool {
+		captureAudioOutput.setSampleBufferDelegate(delegate, queue: delegate.queue)
+		guard captureSession.canAddOutput(captureAudioOutput) else {
+			log.error("AVDeviceFrameSource: Cannot add audio output")
+			return false
+		}
+		captureSession.addOutputWithNoConnections(captureAudioOutput)
+
+		let ports = input.ports.filter { $0.mediaType == .audio }
+		let connection = AVCaptureConnection(inputPorts: ports, output: captureAudioOutput)
+		guard !ports.isEmpty, captureSession.canAddConnection(connection) else {
+			captureSession.removeOutput(captureAudioOutput)
+			log.error("AVDeviceFrameSource: Cannot connect audio output")
+			return false
+		}
+
+		captureSession.addConnection(connection)
+		return true
+	}
+
+	private func addVideoOutput(input: AVCaptureDeviceInput) -> Bool {
+		captureVideoOutput.alwaysDiscardsLateVideoFrames = false
+		captureVideoOutput.setSampleBufferDelegate(delegate, queue: delegate.queue)
+		guard captureSession.canAddOutput(captureVideoOutput) else {
+			log.error("AVDeviceFrameSource: Cannot add video output")
+			return false
+		}
+		captureSession.addOutputWithNoConnections(captureVideoOutput)
+
+		let ports = input.ports.filter { $0.mediaType == .video }
+		let connection = AVCaptureConnection(inputPorts: ports, output: captureVideoOutput)
+		guard !ports.isEmpty, captureSession.canAddConnection(connection) else {
+			captureSession.removeOutput(captureVideoOutput)
+			log.error("AVDeviceFrameSource: Cannot connect video output")
+			return false
+		}
+
+		captureSession.addConnection(connection)
+		return true
 	}
 
 	private static func configure(device: AVCaptureDevice, formatConfig: AVDeviceFormatConfig) throws {
@@ -185,22 +283,83 @@ actor AVDeviceFrameSource: FrameSource {
 		log.info("AVDeviceFrameSource: Final format is \(finalDimensions.width)x\(finalDimensions.height)")
 	}
 
-	nonisolated func frames() -> any AsyncSequence<Frame, Never> {
-		let (stream, continuation) = AsyncStream.makeStream(of: Frame.self)
+	func frames() -> any AsyncSequence<Frame, Never> {
+		frames(bufferingPolicy: .recording, onDrop: nil)
+	}
 
-		delegate.add(continuation)
-
-		return stream
+	func frames(
+		bufferingPolicy: FrameBufferingPolicy,
+		onDrop: FrameSourceDropHandler?,
+	) -> any AsyncSequence<Frame, Never> {
+		delegate.frames(bufferingPolicy: bufferingPolicy, onDrop: onDrop)
 	}
 
 	final class SampleBufferDelegate: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
-		let queue = DispatchQueue(label: "SampleBufferDelegate")
+		struct Subscription: Sendable {
+			var continuation: AsyncStream<Frame>.Continuation
+			var onDrop: FrameSourceDropHandler?
+		}
 
-		private var continuations: [AsyncStream<Frame>.Continuation] = []
+		let queue = DispatchQueue(
+			label: "AVDeviceFrameSource.sampleBufferDelegate",
+			qos: .userInitiated,
+		)
 
-		func add(_ continuation: AsyncStream<Frame>.Continuation) {
+		private var subscriptions: [UUID: Subscription] = [:]
+
+		func frames(
+			bufferingPolicy: FrameBufferingPolicy,
+			onDrop: FrameSourceDropHandler?,
+		) -> AsyncStream<Frame> {
+			let id = UUID()
+			let (stream, continuation) = AsyncStream.makeStream(
+				of: Frame.self,
+				bufferingPolicy: bufferingPolicy.asyncStreamPolicy,
+			)
+			continuation.onTermination = { [weak self] _ in
+				self?.removeSubscription(id: id)
+			}
+
 			queue.async {
-				self.continuations.append(continuation)
+				self.subscriptions[id] = Subscription(
+					continuation: continuation,
+					onDrop: onDrop,
+				)
+			}
+
+			return stream
+		}
+
+		func removeSubscription(id: UUID) {
+			queue.async {
+				self.subscriptions[id] = nil
+			}
+		}
+
+		func finish() {
+			queue.async {
+				let subscriptions = Array(self.subscriptions.values)
+				self.subscriptions.removeAll()
+				for subscription in subscriptions {
+					subscription.continuation.finish()
+				}
+			}
+		}
+
+		func yield(_ frame: Frame) async {
+			await withCheckedContinuation { continuation in
+				queue.async {
+					self.broadcast(frame)
+					continuation.resume()
+				}
+			}
+		}
+
+		func subscriberCount() async -> Int {
+			await withCheckedContinuation { continuation in
+				queue.async {
+					continuation.resume(returning: self.subscriptions.count)
+				}
 			}
 		}
 
@@ -209,14 +368,72 @@ actor AVDeviceFrameSource: FrameSource {
 			didOutput sampleBuffer: CMSampleBuffer,
 			from connection: AVCaptureConnection,
 		) {
-			for continuation in continuations {
-				if output is AVCaptureAudioDataOutput {
-					continuation.yield(Frame.audio(sampleBuffer))
-				} else {
-					continuation.yield(Frame.video(sampleBuffer))
+			if output is AVCaptureAudioDataOutput {
+				broadcast(.audio(sampleBuffer))
+			} else {
+				broadcast(.video(sampleBuffer))
+			}
+		}
+
+		func captureOutput(
+			_ output: AVCaptureOutput,
+			didDrop sampleBuffer: CMSampleBuffer,
+			from connection: AVCaptureConnection,
+		) {
+			let drop = FrameSourceDrop(
+				media: .video,
+				cause: .capture,
+				presentationTime: sampleBuffer.presentationTimeStamp,
+			)
+			for subscription in subscriptions.values {
+				subscription.onDrop?(drop)
+			}
+		}
+
+		private func broadcast(_ frame: Frame) {
+			for subscription in subscriptions.values {
+				switch subscription.continuation.yield(frame) {
+				case let .dropped(droppedFrame):
+					subscription.onDrop?(
+						FrameSourceDrop(
+							media: droppedFrame.sourceDropMedia,
+							cause: .subscriberBuffer,
+							presentationTime: droppedFrame.presentationTime,
+						),
+					)
+				case .enqueued, .terminated:
+					break
+				@unknown default:
+					break
 				}
 			}
 		}
+	}
+}
+
+struct ResolvedAVDevices<Device> {
+	var video: Device?
+	var audio: Device?
+}
+
+func resolveConfiguredAVDevices<Device>(
+	for connectionID: ConnectionID,
+	resolveDevice: (String) -> Device?,
+	supportsMediaType: (Device, AVMediaType) -> Bool,
+) -> ResolvedAVDevices<Device> {
+	let video = connectionID.videoDeviceID
+		.flatMap(resolveDevice)
+		.flatMap { supportsMediaType($0, .video) ? $0 : nil }
+	let audio = connectionID.audioDeviceID
+		.flatMap(resolveDevice)
+		.flatMap { supportsMediaType($0, .audio) ? $0 : nil }
+
+	return ResolvedAVDevices(video: video, audio: audio)
+}
+
+private extension ConnectionID {
+	func containsAVDevice(id: String) -> Bool {
+		videoDeviceID == id || audioDeviceID == id
 	}
 }
 

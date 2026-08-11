@@ -181,13 +181,13 @@ func frameRateDistance(from requestedFrameRate: Double, to supportedRanges: [Clo
 func supportedFrameRateOptions(from ranges: [ClosedRange<Double>]) -> [Double] {
 	let commonFrameRates = [
 		120.0,
-		60_000.0 / 1_001.0,
+		60000.0 / 1001.0,
 		60.0,
 		50.0,
-		30_000.0 / 1_001.0,
+		30000.0 / 1001.0,
 		30.0,
 		25.0,
-		24_000.0 / 1_001.0,
+		24000.0 / 1001.0,
 		24.0,
 	]
 	var result: [Double] = []

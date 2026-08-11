@@ -8,6 +8,46 @@ public enum Frame: Sendable {
 	case video(VideoFrame)
 }
 
+enum FrameBufferingPolicy: Equatable, Sendable {
+	/// Keeps the most recently received frames up to the supplied limit.
+	///
+	/// AVCapture delegates must return promptly, so a bounded queue protects the
+	/// capture session when an encoder temporarily falls behind. Recording uses a
+	/// deliberately deep queue while previews and meters can request a shallower
+	/// low-latency queue.
+	case bufferingNewest(Int)
+
+	static let recording: Self = .bufferingNewest(240)
+
+	var asyncStreamPolicy: AsyncStream<Frame>.Continuation.BufferingPolicy {
+		switch self {
+		case let .bufferingNewest(limit):
+			precondition(limit > 0, "A frame buffer must hold at least one frame")
+			return .bufferingNewest(limit)
+		}
+	}
+}
+
+struct FrameSourceDrop: Equatable, Sendable {
+	enum Media: Equatable, Sendable {
+		case audio
+		case video
+	}
+
+	enum Cause: Equatable, Sendable {
+		/// The capture system could not deliver a frame to the application.
+		case capture
+		/// A subscriber did not consume frames before its bounded buffer filled.
+		case subscriberBuffer
+	}
+
+	var media: Media
+	var cause: Cause
+	var presentationTime: CMTime?
+}
+
+typealias FrameSourceDropHandler = @Sendable (FrameSourceDrop) -> Void
+
 public protocol VideoFrame: Sendable {
 	var presentationTime: CMTime { get }
 	var duration: CMTime { get }
@@ -33,8 +73,55 @@ public protocol FrameSource: Sendable, Identifiable {
 	func update(formatConfig: AVDeviceFormatConfig) async
 }
 
+/// A source that can tailor buffering and report drops for each subscriber.
+///
+/// This refines `FrameSource` without making existing source implementations
+/// adopt the API atomically. Callers should use the `FrameSource` extension
+/// below, which falls back to the source's existing stream when necessary.
+protocol BufferedFrameSource: FrameSource {
+	func frames(
+		bufferingPolicy: FrameBufferingPolicy,
+		onDrop: FrameSourceDropHandler?,
+	) -> any AsyncSequence<Frame, Never>
+}
+
 public extension FrameSource {
 	func update(formatConfig: AVDeviceFormatConfig) async {}
+}
+
+extension FrameSource {
+	func frames(
+		bufferingPolicy: FrameBufferingPolicy,
+		onDrop: FrameSourceDropHandler? = nil,
+	) -> any AsyncSequence<Frame, Never> {
+		guard let source = self as? any BufferedFrameSource else {
+			return frames()
+		}
+
+		return source.frames(bufferingPolicy: bufferingPolicy, onDrop: onDrop)
+	}
+}
+
+extension Frame {
+	var sourceDropMedia: FrameSourceDrop.Media {
+		switch self {
+		case .audio:
+			return .audio
+		case .video:
+			return .video
+		}
+	}
+
+	var presentationTime: CMTime? {
+		switch self {
+		case .audio:
+			// Avoid forcing a potentially expensive audio conversion merely to
+			// report an already-evicted frame.
+			return nil
+		case let .video(frame):
+			return frame.presentationTime
+		}
+	}
 }
 
 struct FrameSourceFactory: Sendable {
