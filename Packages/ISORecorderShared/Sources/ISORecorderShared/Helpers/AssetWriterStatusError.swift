@@ -22,6 +22,7 @@ extension AVAssetWriter {
 
 enum AssetWriterError: Swift.Error {
 	case notStarted
+	case cannotAddInput(AVMediaType)
 	case invalidWriterStatus(AVAssetWriter.Status)
 	case appendFailed
 }

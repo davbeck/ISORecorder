@@ -11,6 +11,7 @@ internal import Combine
 @MainActor
 public protocol RecordingManagerProtocol: Sendable {
 	func start() async
+	func stop() async
 
 	var isActive: Bool { get nonmutating set }
 
@@ -55,13 +56,14 @@ final class RecordingManager: RecordingManagerProtocol {
 	private var isProPresenterActive: Bool? {
 		didSet {
 			guard isProPresenterActive != oldValue else { return }
-			if let isProPresenterActive {
+			if !isStopping, let isProPresenterActive {
 				self.isActive = isProPresenterActive
 			}
 		}
 	}
 
 	var isActive = false
+	private var isStopping = false
 
 	private(set) var recordingDirectory = Configuration.defaultRecordingDirectoryURL
 
@@ -89,6 +91,8 @@ final class RecordingManager: RecordingManagerProtocol {
 	private var recordingDirectoryTask: Task<Void, Never>?
 	@ObservationIgnored
 	private var unavailableSourcesTask: Task<Void, Never>?
+	@ObservationIgnored
+	private var recorderStopTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
 
 	static let recordingDirectoryRefreshInterval: Duration = .seconds(5)
 	static let unavailableSourceRefreshInterval: Duration = .seconds(2)
@@ -147,6 +151,28 @@ final class RecordingManager: RecordingManagerProtocol {
 		if status == .notDetermined {
 			await AVCaptureDevice.requestAccess(for: type)
 		}
+	}
+
+	func stop() async {
+		guard !isStopping else {
+			await waitForRecorderStops()
+			return
+		}
+
+		isStopping = true
+		isActive = false
+		recordingDirectoryTask?.cancel()
+		recordingDirectoryTask = nil
+		unavailableSourcesTask?.cancel()
+		unavailableSourcesTask = nil
+
+		let recorders = Array(recorders.values)
+		self.recorders.removeAll()
+		for recorder in recorders {
+			beginStopping(recorder)
+		}
+
+		await waitForRecorderStops()
 	}
 
 	func trackIsActive() {
@@ -236,6 +262,8 @@ final class RecordingManager: RecordingManagerProtocol {
 	}
 
 	private func reconcileCapture() {
+		guard !isStopping else { return }
+
 		if isActive {
 			let sources = sources
 			let recordingDirectory = recordingDirectory
@@ -248,9 +276,7 @@ final class RecordingManager: RecordingManagerProtocol {
 						&& $0.frameSource != nil
 				}) {
 					recorders.removeValue(forKey: sourceID)
-					Task {
-						await recorder.stop()
-					}
+					beginStopping(recorder)
 				}
 			}
 
@@ -294,11 +320,29 @@ final class RecordingManager: RecordingManagerProtocol {
 		} else {
 			// stop all recorders
 			for (_, recorder) in recorders {
-				Task {
-					await recorder.stop()
-				}
+				beginStopping(recorder)
 			}
 			recorders.removeAll()
+		}
+	}
+
+	private func beginStopping(_ recorder: StreamSession) {
+		let id = ObjectIdentifier(recorder)
+		guard recorderStopTasks[id] == nil else { return }
+
+		recorderStopTasks[id] = Task {
+			await recorder.stop()
+			self.recorderDidStop(id: id)
+		}
+	}
+
+	private func recorderDidStop(id: ObjectIdentifier) {
+		recorderStopTasks[id] = nil
+	}
+
+	private func waitForRecorderStops() async {
+		while let task = recorderStopTasks.values.first {
+			await task.value
 		}
 	}
 
@@ -349,6 +393,9 @@ final class RecordingManager: RecordingManagerProtocol {
 @Observable
 final class RecordingManagerMock: RecordingManagerProtocol {
 	func start() async {}
+	func stop() async {
+		isActive = false
+	}
 
 	func update(source: Source) -> Task<Void, Never>? { nil }
 

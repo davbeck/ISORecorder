@@ -62,6 +62,43 @@ struct StreamSessionTests {
 		try await testVideoCodec(.appleProRes4444XQ, expectedCodecName: "prores")
 	}
 
+	@Test
+	func writerFinishReturnsAfterAssetIsComplete() async throws {
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		try await withDependencies {
+			$0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let writer = try VideoWriterSession(
+				startTime: CMTime(value: 30, timescale: 30),
+				name: "Finalization",
+				size: CGSize(width: 1920, height: 1080),
+				expectedFrameRate: 30,
+				encodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				recordingDirectory: localTempDir,
+			)
+			#expect(writer.assetWriter.initialMovieFragmentInterval == CMTime(seconds: 10, preferredTimescale: 30))
+			#expect(writer.assetWriter.movieFragmentInterval == CMTime(seconds: 10, preferredTimescale: 30))
+
+			for index in 0 ..< 3 {
+				let frame = TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+				)
+				try await writer.appendVideo(#require(frame.sampleBuffer))
+			}
+
+			try await writer.finish(at: CMTime(value: 33, timescale: 30))
+
+			#expect(writer.assetWriter.status == .completed)
+		}
+
+		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
+		let validator = FFprobeValidator()
+		#expect(try await validator.validateIntegrity(movFile))
+	}
+
 	// MARK: - Audio Format Tests
 
 	@Test
@@ -95,6 +132,67 @@ struct StreamSessionTests {
 	}
 
 	// MARK: - Integration Tests
+
+	@Test
+	func stopWaitsForCurrentAndRotatedFiles() async throws {
+		let mockSource = MockFrameSource(hasAudio: false, hasVideo: true)
+		let localTempDir = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		try FileManager.default.createDirectory(at: localTempDir, withIntermediateDirectories: true)
+
+		let dateCounter = Mutex<Int>(0)
+		let baseDate = Date(timeIntervalSince1970: 1_000_000)
+		await withDependencies {
+			$0.date = DateGenerator {
+				let offset = dateCounter.withLock { value -> Int in
+					defer { value += 1 }
+					return value
+				}
+				return baseDate.addingTimeInterval(Double(offset))
+			}
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let session = StreamSession(
+				connectionID: .ndi(name: "Test"),
+				frameSource: mockSource,
+				activeItem: "Finalization",
+				videoEncodingConfig: VideoEncodingConfig(codec: .h264, quality: .constantMedium),
+				audioEncodingConfig: AudioEncodingConfig(),
+				recordingDirectory: localTempDir,
+			)
+
+			await session.start()
+
+			for index in 0 ..< 4 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(30 + index), timescale: 30),
+				)))
+			}
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 34, timescale: 30) })
+
+			await session.chop()
+
+			for index in 0 ..< 4 {
+				mockSource.send(.video(TestVideoFrame(
+					presentationTime: CMTime(value: CMTimeValue(60 + index), timescale: 30),
+				)))
+			}
+			_ = await session.infoPublisher
+				.compactMap { $0.videoInfo?.lastTime }
+				.first(where: { $0 >= CMTime(value: 64, timescale: 30) })
+
+			await session.stop()
+		}
+
+		let movFiles = try findAllOutputFiles(in: localTempDir, extension: "mov")
+		#expect(movFiles.count == 2)
+
+		let validator = FFprobeValidator()
+		for movFile in movFiles {
+			#expect(try await validator.validateIntegrity(movFile))
+		}
+	}
 
 	@Test
 	func infoPublisherPublishesDurationWhileRecording() async throws {

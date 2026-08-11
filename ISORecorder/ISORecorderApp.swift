@@ -13,6 +13,7 @@ struct ISORecorderApp: App {
 	@Dependency(\.remoteControlServer) private var remoteControlServer
 
 	@Feature(.remoteControlServer) private var remoteControlServerEnabled
+	@State private var isQuitting = false
 
 	init() {
 		SentrySDK.start { options in
@@ -48,6 +49,15 @@ struct ISORecorderApp: App {
 		.defaultWindowPlacement { content, context in
 			WindowPlacement(.center, size: CGSize(width: 1024, height: 600))
 		}
+		.commands {
+			CommandGroup(replacing: .appTermination) {
+				Button("Quit ISORecorder") {
+					quit()
+				}
+				.keyboardShortcut("q")
+				.disabled(isQuitting)
+			}
+		}
 
 		MenuBarExtra {
 			Section {
@@ -76,14 +86,25 @@ struct ISORecorderApp: App {
 			}
 
 			Button("Quit") {
-				NSApplication.shared.terminate(nil)
+				quit()
 			}
+			.disabled(isQuitting)
 		} label: {
 			MenuBarIcon(isActive: manager.isActive)
 		}
 
 		Settings {
 			SettingsView()
+		}
+	}
+
+	private func quit() {
+		guard !isQuitting else { return }
+		isQuitting = true
+
+		Task { [manager] in
+			await manager.stop()
+			NSApplication.shared.terminate(nil)
 		}
 	}
 }

@@ -73,9 +73,6 @@ public actor StreamSession {
 		}
 	}
 
-	// hack to wait until the Task has started running before returning from start
-	private var isRunning = false
-
 	var info = StreamSessionInfo()
 	private var lastAppendedVideoPresentationTime: CMTime?
 	private var lastAppendedVideoEndTime: CMTime?
@@ -123,11 +120,13 @@ public actor StreamSession {
 		self.recordingDirectory = recordingDirectory ?? configuration.recordingDirectory
 	}
 
-	private var runTask: Task<Void, Never>? {
-		didSet {
-			oldValue?.cancel()
-		}
+	private enum Lifecycle {
+		case stopped
+		case running(Task<Void, Never>)
+		case stopping(Task<Void, Never>)
 	}
+
+	private var lifecycle = Lifecycle.stopped
 
 	private var healthTask: Task<Void, Never>? {
 		didSet {
@@ -136,6 +135,9 @@ public actor StreamSession {
 	}
 
 	static let sourceHealthCheckInterval: Duration = .seconds(3)
+
+	private var nextWriterFinalizationID = 0
+	private var writerFinalizationTasks: [Int: Task<Void, Never>] = [:]
 
 	// MARK: - Info
 
@@ -260,38 +262,54 @@ public actor StreamSession {
 	// MARK: - Running
 
 	func start() async {
-		guard runTask == nil else { return }
-
-		let healthTimer = clock.timer(interval: Self.sourceHealthCheckInterval)
-		healthTask = Task { [weak self] in
-			for await _ in healthTimer {
-				guard let self else { return }
-				await self.checkSourceHealth()
+		switch lifecycle {
+		case .running:
+			return
+		case let .stopping(task):
+			await task.value
+			await start()
+		case .stopped:
+			let healthTimer = clock.timer(interval: Self.sourceHealthCheckInterval)
+			healthTask = Task { [weak self] in
+				for await _ in healthTimer {
+					guard let self else { return }
+					await self.checkSourceHealth()
+				}
 			}
-		}
 
-		if #available(macOS 26.0, *) {
-			runTask = Task.immediate(priority: .high) {
-				await self.run()
+			await withCheckedContinuation { continuation in
+				let task = Task(priority: .high) {
+					await self.run(started: continuation)
+				}
+				lifecycle = .running(task)
 			}
-		} else {
-			runTask = Task(priority: .high) {
-				await self.run()
-			}
-		}
-
-		while !isRunning {
-			await Task.yield()
 		}
 	}
 
 	func stop() async {
-		let task = runTask
+		switch lifecycle {
+		case .stopped:
+			healthTask = nil
+			await waitForWriterFinalizations()
+		case let .stopping(task):
+			await task.value
+		case let .running(runTask):
+			healthTask = nil
+			runTask.cancel()
 
-		healthTask = nil
-		runTask = nil
+			let stoppingTask = Task {
+				await runTask.value
+				await self.completeStop()
+			}
+			lifecycle = .stopping(stoppingTask)
+			await stoppingTask.value
+		}
+	}
 
-		await task?.value
+	private func completeStop() async {
+		closeCurrentWriterSessions()
+		await waitForWriterFinalizations()
+		lifecycle = .stopped
 	}
 
 	private func checkSourceHealth() {
@@ -350,20 +368,56 @@ public actor StreamSession {
 
 	private var audioWriterSession: AudioWriterSession? {
 		didSet {
-			oldValue?.stop(at: lastAudioTime)
+			guard oldValue !== audioWriterSession, let oldValue else { return }
+			beginFinalizing(oldValue, at: lastAudioTime)
 		}
 	}
 
 	private var videoWriterSession: VideoWriterSession? {
 		didSet {
-			oldValue?.stop(at: lastVideoTime)
+			guard oldValue !== videoWriterSession, let oldValue else { return }
+			beginFinalizing(oldValue, at: lastVideoTime)
 		}
 	}
 
 	private var combinedWriterSession: CombinedWriterSession? {
 		didSet {
-			oldValue?.stop(at: lastCombinedTime)
+			guard oldValue !== combinedWriterSession, let oldValue else { return }
+			beginFinalizing(oldValue, at: lastCombinedTime)
 		}
+	}
+
+	private func beginFinalizing(_ writerSession: WriterSession, at endTime: CMTime) {
+		let id = nextWriterFinalizationID
+		nextWriterFinalizationID += 1
+
+		let task = Task {
+			do {
+				try await writerSession.finish(at: endTime)
+			} catch {
+				log.error("Failed to finalize recording", error)
+			}
+			self.writerFinalizationDidComplete(id: id)
+		}
+		writerFinalizationTasks[id] = task
+	}
+
+	private func writerFinalizationDidComplete(id: Int) {
+		writerFinalizationTasks[id] = nil
+	}
+
+	private func waitForWriterFinalizations() async {
+		while let task = writerFinalizationTasks.values.first {
+			await task.value
+		}
+	}
+
+	private func closeCurrentWriterSessions() {
+		audioWriterSession = nil
+		videoWriterSession = nil
+		combinedWriterSession = nil
+		pendingCombinedAudioFrames.removeAll()
+		pendingCombinedVideoFrames.removeAll()
 	}
 
 	private var pendingCombinedAudioFrames: [PendingAudioFrame] = []
@@ -373,21 +427,18 @@ public actor StreamSession {
 	private static let maximumPendingCombinedAudioFrames = 250
 	private static let maximumPendingCombinedVideoFrames = 8
 
-	func run() async {
+	private func run(started: CheckedContinuation<Void, Never>) async {
+		var started: CheckedContinuation<Void, Never>? = started
 		defer {
-			audioWriterSession = nil
-			videoWriterSession = nil
-			combinedWriterSession = nil
-			pendingCombinedAudioFrames.removeAll()
-			pendingCombinedVideoFrames.removeAll()
-
-			isRunning = false
+			started?.resume()
+			closeCurrentWriterSessions()
 		}
 
 		while !Task.isCancelled {
 			let frames = frameSource.frames()
 
-			isRunning = true
+			started?.resume()
+			started = nil
 
 			for await frame in frames {
 				switch frame {
@@ -718,16 +769,42 @@ class WriterSession {
 
 		assetWriter = try AVAssetWriter(url: url, fileType: type)
 		assetWriter.shouldOptimizeForNetworkUse = false
-		assetWriter.movieFragmentInterval = .init(seconds: 60, preferredTimescale: 30)
+		let fragmentInterval = CMTime(seconds: 10, preferredTimescale: 30)
+		assetWriter.initialMovieFragmentInterval = fragmentInterval
+		assetWriter.movieFragmentInterval = fragmentInterval
 
 		assetWriter.initialSegmentStartTime = startTime
 	}
 
-	func stop(at endTime: CMTime) {
-		guard assetWriter.status == .writing else { return }
+	func finish(at endTime: CMTime) async throws {
+		guard assetWriter.status != .completed else { return }
+		guard assetWriter.status == .writing else {
+			throw assetWriter.error ?? AssetWriterError.invalidWriterStatus(assetWriter.status)
+		}
 
-		assetWriter.endSession(atSourceTime: endTime)
-		assetWriter.finishWriting {}
+		markInputsAsFinished()
+		if endTime.isNumeric, endTime >= startTime {
+			assetWriter.endSession(atSourceTime: endTime)
+		}
+
+		await withCheckedContinuation { continuation in
+			assetWriter.finishWriting {
+				continuation.resume()
+			}
+		}
+
+		guard assetWriter.status == .completed else {
+			throw assetWriter.error ?? AssetWriterError.invalidWriterStatus(assetWriter.status)
+		}
+	}
+
+	func markInputsAsFinished() {}
+
+	func startWriting() throws {
+		guard assetWriter.startWriting() else {
+			throw assetWriter.error ?? AssetWriterError.notStarted
+		}
+		assetWriter.startSession(atSourceTime: startTime)
 	}
 
 	func isValid(for time: CMTime) -> Bool {
@@ -786,10 +863,12 @@ final class AudioWriterSession: WriterSession {
 		try super.init(startTime: startTime, name: name, type: fileType, recordingDirectory: recordingDirectory)
 
 		audioInput.expectsMediaDataInRealTime = true
+		guard assetWriter.canAdd(audioInput) else {
+			throw AssetWriterError.cannotAddInput(.audio)
+		}
 		assetWriter.add(audioInput)
 
-		assetWriter.startWriting()
-		assetWriter.startSession(atSourceTime: startTime)
+		try startWriting()
 	}
 
 	func appendAudio(_ sampleBuffer: CMSampleBuffer) async throws {
@@ -803,10 +882,8 @@ final class AudioWriterSession: WriterSession {
 		}
 	}
 
-	override func stop(at endTime: CMTime) {
+	override func markInputsAsFinished() {
 		audioInput.markAsFinished()
-
-		super.stop(at: endTime)
 	}
 }
 
@@ -1000,10 +1077,12 @@ final class VideoWriterSession: WriterSession {
 		try super.init(startTime: startTime, name: name, type: .mov, recordingDirectory: recordingDirectory)
 
 		videoInput.expectsMediaDataInRealTime = true
+		guard assetWriter.canAdd(videoInput) else {
+			throw AssetWriterError.cannotAddInput(.video)
+		}
 		assetWriter.add(videoInput)
 
-		assetWriter.startWriting()
-		assetWriter.startSession(atSourceTime: startTime)
+		try startWriting()
 	}
 
 	func appendVideo(_ sampleBuffer: CMSampleBuffer) async throws {
@@ -1017,10 +1096,8 @@ final class VideoWriterSession: WriterSession {
 		}
 	}
 
-	override func stop(at endTime: CMTime) {
+	override func markInputsAsFinished() {
 		videoInput.markAsFinished()
-
-		super.stop(at: endTime)
 	}
 }
 
@@ -1068,11 +1145,16 @@ final class CombinedWriterSession: WriterSession {
 
 		audioInput.expectsMediaDataInRealTime = true
 		videoInput.expectsMediaDataInRealTime = true
+		guard assetWriter.canAdd(audioInput) else {
+			throw AssetWriterError.cannotAddInput(.audio)
+		}
+		guard assetWriter.canAdd(videoInput) else {
+			throw AssetWriterError.cannotAddInput(.video)
+		}
 		assetWriter.add(audioInput)
 		assetWriter.add(videoInput)
 
-		assetWriter.startWriting()
-		assetWriter.startSession(atSourceTime: startTime)
+		try startWriting()
 	}
 
 	func canAppendAudio(sampleRate: Int, numberOfChannels: Int) -> Bool {
@@ -1101,11 +1183,9 @@ final class CombinedWriterSession: WriterSession {
 		}
 	}
 
-	override func stop(at endTime: CMTime) {
+	override func markInputsAsFinished() {
 		audioInput.markAsFinished()
 		videoInput.markAsFinished()
-
-		super.stop(at: endTime)
 	}
 }
 
