@@ -31,44 +31,44 @@ struct AVDeviceFormatPicker: View {
 		var seen = Set<AVDeviceFormatConfig.Mode>()
 		var result: [FormatOption] = []
 
-		// Sort by resolution descending, then by frame rate descending
-		let sorted = formats.sorted { a, b in
-			let aRes = a.formatDescription.dimensions
-			let bRes = b.formatDescription.dimensions
-			let aPixels = Int(aRes.width) * Int(aRes.height)
-			let bPixels = Int(bRes.width) * Int(bRes.height)
-
-			if aPixels != bPixels {
-				return aPixels > bPixels
-			}
-
-			let aFrameRate = a.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
-			let bFrameRate = b.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
-			return aFrameRate > bFrameRate
-		}
-
-		for format in sorted {
+		for format in formats {
 			let dims = format.formatDescription.dimensions
-			let frameRate = format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
-			let mode = AVDeviceFormatConfig.Mode.specific(
-				width: Int(dims.width),
-				height: Int(dims.height),
-				frameRate: frameRate,
-			)
-			guard seen.insert(mode).inserted else { continue }
-			result.append(FormatOption(id: mode, label: formatLabel(format)))
+			let frameRateRanges = format.videoSupportedFrameRateRanges.map {
+				$0.minFrameRate ... $0.maxFrameRate
+			}
+			for frameRate in supportedFrameRateOptions(from: frameRateRanges) {
+				let mode = AVDeviceFormatConfig.Mode.specific(
+					width: Int(dims.width),
+					height: Int(dims.height),
+					frameRate: frameRate,
+				)
+				guard seen.insert(mode).inserted else { continue }
+				result.append(FormatOption(
+					id: mode,
+					label: formatLabel(dimensions: dims, frameRate: frameRate),
+				))
+			}
 		}
 
-		return result
+		return result.sorted { lhs, rhs in
+			guard
+				case let .specific(lhsWidth, lhsHeight, lhsFrameRate) = lhs.id,
+				case let .specific(rhsWidth, rhsHeight, rhsFrameRate) = rhs.id
+			else { return false }
+
+			let lhsPixels = lhsWidth * lhsHeight
+			let rhsPixels = rhsWidth * rhsHeight
+			if lhsPixels != rhsPixels {
+				return lhsPixels > rhsPixels
+			}
+			return lhsFrameRate > rhsFrameRate
+		}
 	}
 
-	private func formatLabel(_ format: AVCaptureDevice.Format) -> String {
-		let dims = format.formatDescription.dimensions
-		let frameRate = format.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
-
+	private func formatLabel(dimensions: CMVideoDimensions, frameRate: Double) -> String {
 		// Use common resolution names when applicable
 		let resolutionName: String
-		switch (Int(dims.width), Int(dims.height)) {
+		switch (Int(dimensions.width), Int(dimensions.height)) {
 		case (3840, 2160):
 			resolutionName = "4K UHD"
 		case (4096, 2160):
@@ -82,7 +82,7 @@ struct AVDeviceFormatPicker: View {
 		case (640, 480):
 			resolutionName = "480p"
 		default:
-			resolutionName = "\(dims.width)×\(dims.height)"
+			resolutionName = "\(dimensions.width)×\(dimensions.height)"
 		}
 
 		let frameRateStr = frameRate.truncatingRemainder(dividingBy: 1) == 0

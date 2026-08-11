@@ -115,6 +115,21 @@ struct SourceTests {
 		#expect(config.selectFrameRate(from: [24 ... 24, 60 ... 60]) == 24)
 	}
 
+	@Test func frameRateDistanceRecognizesRatesInsideContinuousRange() {
+		#expect(frameRateDistance(from: 30, to: [10 ... 60]) == 0)
+		#expect(frameRateDistance(from: 30, to: [1 ... 5]) == 25)
+	}
+
+	@Test func supportedFrameRateOptionsIncludesStandardRatesInsideContinuousRange() {
+		let options = supportedFrameRateOptions(from: [10 ... 60])
+
+		#expect(options.contains(60))
+		#expect(options.contains(30))
+		#expect(options.contains(25))
+		#expect(options.contains(24))
+		#expect(!options.contains(120))
+	}
+
 	@Test func highestAVDeviceFormatConfigSelectsHighestFrameRate() {
 		let config = AVDeviceFormatConfig(mode: .highest)
 

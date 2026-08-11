@@ -119,20 +119,23 @@ public struct AVDeviceFormatConfig: Codable, Hashable, Sendable {
 				let aRes = a.formatDescription.dimensions
 				let bRes = b.formatDescription.dimensions
 
-				let aWidthDiff = abs(Int(aRes.width) - width)
-				let aHeightDiff = abs(Int(aRes.height) - height)
-				let aFrameRate = a.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
-				let aFrameRateDiff = abs(aFrameRate - frameRate)
+				let aResolutionDifference = abs(Int(aRes.width) - width) + abs(Int(aRes.height) - height)
+				let bResolutionDifference = abs(Int(bRes.width) - width) + abs(Int(bRes.height) - height)
+				if aResolutionDifference != bResolutionDifference {
+					return aResolutionDifference < bResolutionDifference
+				}
 
-				let bWidthDiff = abs(Int(bRes.width) - width)
-				let bHeightDiff = abs(Int(bRes.height) - height)
-				let bFrameRate = b.videoSupportedFrameRateRanges.map(\.maxFrameRate).max() ?? 0
-				let bFrameRateDiff = abs(bFrameRate - frameRate)
+				let aRanges = a.videoSupportedFrameRateRanges.map { $0.minFrameRate ... $0.maxFrameRate }
+				let bRanges = b.videoSupportedFrameRateRanges.map { $0.minFrameRate ... $0.maxFrameRate }
+				let aFrameRateDifference = frameRateDistance(from: frameRate, to: aRanges)
+				let bFrameRateDifference = frameRateDistance(from: frameRate, to: bRanges)
+				if aFrameRateDifference != bFrameRateDifference {
+					return aFrameRateDifference < bFrameRateDifference
+				}
 
-				// Prioritize resolution match, then frame rate
-				let aScore = aWidthDiff + aHeightDiff + Int(aFrameRateDiff)
-				let bScore = bWidthDiff + bHeightDiff + Int(bFrameRateDiff)
-				return aScore < bScore
+				let aMaximumFrameRate = aRanges.map(\.upperBound).max() ?? 0
+				let bMaximumFrameRate = bRanges.map(\.upperBound).max() ?? 0
+				return aMaximumFrameRate > bMaximumFrameRate
 			}
 		}
 	}
@@ -165,6 +168,37 @@ public struct AVDeviceFormatConfig: Codable, Hashable, Sendable {
 			}
 		}
 	}
+}
+
+func frameRateDistance(from requestedFrameRate: Double, to supportedRanges: [ClosedRange<Double>]) -> Double {
+	supportedRanges
+		.map { range in
+			abs(min(max(requestedFrameRate, range.lowerBound), range.upperBound) - requestedFrameRate)
+		}
+		.min() ?? .infinity
+}
+
+func supportedFrameRateOptions(from ranges: [ClosedRange<Double>]) -> [Double] {
+	let commonFrameRates = [
+		120.0,
+		60_000.0 / 1_001.0,
+		60.0,
+		50.0,
+		30_000.0 / 1_001.0,
+		30.0,
+		25.0,
+		24_000.0 / 1_001.0,
+		24.0,
+	]
+	var result: [Double] = []
+
+	for candidate in ranges.map(\.upperBound) + commonFrameRates {
+		guard ranges.contains(where: { $0.contains(candidate) }) else { continue }
+		guard !result.contains(where: { abs($0 - candidate) < 0.01 }) else { continue }
+		result.append(candidate)
+	}
+
+	return result.sorted(by: >)
 }
 
 /// A configured recording source with optional custom naming
