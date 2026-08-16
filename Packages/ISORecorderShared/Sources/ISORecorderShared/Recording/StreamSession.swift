@@ -1286,10 +1286,14 @@ private struct PendingVideoFrame {
 
 class WriterSession {
 	enum Error: Swift.Error {
+		case inputBackpressureTimedOut
 		case pixelBufferPoolUnavailable
 		case pixelBufferLockFailed(CVReturn)
 		case pixelBufferCreateFailed(CVReturn)
 	}
+
+	static let inputReadinessPollInterval: Duration = .milliseconds(10)
+	static let inputReadinessTimeout: Duration = .seconds(2)
 
 	let assetWriter: AVAssetWriter
 	let outputURL: URL
@@ -1403,13 +1407,41 @@ class WriterSession {
 	}
 
 	func waitUntilReady(_ input: AVAssetWriterInput) async throws {
-		while !input.isReadyForMoreMediaData {
-			if Task.isCancelled {
-				throw CancellationError()
+		let clock = ContinuousClock()
+		let start = clock.now
+		do {
+			try await Self.waitUntilReady(
+				isReady: { input.isReadyForMoreMediaData },
+				checkWritable: { try self.assetWriter.checkWritable() },
+				elapsed: { start.duration(to: clock.now) },
+				sleep: { try await clock.sleep(for: $0) },
+			)
+		} catch Error.inputBackpressureTimedOut {
+			log.warning("Asset writer \(input.mediaType.rawValue) input remained backpressured for \(Self.inputReadinessTimeout); restarting the writer")
+			throw Error.inputBackpressureTimedOut
+		}
+	}
+
+	static func waitUntilReady(
+		isReady: () -> Bool,
+		checkWritable: () throws -> Void,
+		elapsed: () -> Duration,
+		sleep: (Duration) async throws -> Void,
+	) async throws {
+		let deadline = elapsed() + inputReadinessTimeout
+
+		while true {
+			try Task.checkCancellation()
+			try checkWritable()
+			guard !isReady() else { return }
+
+			let currentTime = elapsed()
+			guard currentTime < deadline else {
+				throw Error.inputBackpressureTimedOut
 			}
 
-			try assetWriter.checkWritable()
-			await Task.yield()
+			let interval = min(inputReadinessPollInterval, deadline - currentTime)
+			try await sleep(interval)
 		}
 	}
 }

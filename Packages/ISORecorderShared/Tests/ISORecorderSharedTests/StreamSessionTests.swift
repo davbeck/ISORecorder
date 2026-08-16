@@ -1,4 +1,5 @@
 import CoreMedia
+import CustomDump
 import Dependencies
 import Foundation
 import Sharing
@@ -113,6 +114,86 @@ struct StreamSessionTests {
 		let movFile = try findOutputFile(in: localTempDir, extension: "mov")
 		let validator = FFprobeValidator()
 		#expect(try await validator.validateIntegrity(movFile))
+	}
+
+	@Test
+	func writerReadinessWaitSleepsAndTimesOut() async {
+		let clock = TestClock()
+		let start = clock.now
+		let readinessChecks = Mutex(0)
+		let task = Task {
+			try await WriterSession.waitUntilReady(
+				isReady: {
+					readinessChecks.withLock { $0 += 1 }
+					return false
+				},
+				checkWritable: {},
+				elapsed: { start.duration(to: clock.now) },
+				sleep: { try await clock.sleep(for: $0) },
+			)
+		}
+
+		await Task.megaYield()
+		#expect(readinessChecks.withLock { $0 } == 1)
+
+		await clock.advance(by: WriterSession.inputReadinessTimeout)
+		do {
+			try await task.value
+			Issue.record("Expected writer readiness to time out")
+		} catch WriterSession.Error.inputBackpressureTimedOut {
+		} catch {
+			Issue.record("Unexpected writer readiness error: \(error)")
+		}
+		#expect(readinessChecks.withLock { $0 } > 1)
+	}
+
+	@Test
+	func writerReadinessWaitReturnsWhenInputRecovers() async throws {
+		let clock = TestClock()
+		let start = clock.now
+		let isReady = Mutex(false)
+		let task = Task {
+			try await WriterSession.waitUntilReady(
+				isReady: { isReady.withLock { $0 } },
+				checkWritable: {},
+				elapsed: { start.duration(to: clock.now) },
+				sleep: { try await clock.sleep(for: $0) },
+			)
+		}
+
+		await Task.megaYield()
+		isReady.withLock { $0 = true }
+		await clock.advance(by: WriterSession.inputReadinessPollInterval)
+
+		try await task.value
+	}
+
+	@Test
+	func writerReadinessWaitUsesElapsedTimeAfterOversleptWake() async {
+		let clock = TestClock()
+		let start = clock.now
+		let sleepDurations = Mutex<[Duration]>([])
+
+		do {
+			try await WriterSession.waitUntilReady(
+				isReady: { false },
+				checkWritable: {},
+				elapsed: { start.duration(to: clock.now) },
+				sleep: { duration in
+					sleepDurations.withLock { $0.append(duration) }
+					await clock.advance(by: WriterSession.inputReadinessTimeout + .seconds(1))
+				},
+			)
+			Issue.record("Expected writer readiness to time out")
+		} catch WriterSession.Error.inputBackpressureTimedOut {
+		} catch {
+			Issue.record("Unexpected writer readiness error: \(error)")
+		}
+
+		expectNoDifference(
+			sleepDurations.withLock { $0 },
+			[WriterSession.inputReadinessPollInterval],
+		)
 	}
 
 	@Test

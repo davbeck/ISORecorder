@@ -3,17 +3,47 @@ import Foundation
 import NDI
 import Synchronization
 
+typealias NDIFrameRegistrar = @Sendable (
+	_ bufferingPolicy: NDIFrameBufferingPolicy,
+	_ including: @escaping NDIPlayer.FrameInclusion,
+	_ onDroppedFrame: NDIPlayer.DroppedFrameHandler?,
+) async -> NDIPlayer.FrameStream
+
 struct NDIFrameSource: BufferedFrameSource {
 	@Feature(.ndiAudio) var ndiAudioEnabled
 
 	let id: ConnectionID
 	let player: NDIPlayer
 	private let deliveryCoordinator: NDIFrameDeliveryCoordinator
+	private let registerFrames: NDIFrameRegistrar
+	private let synchronizeRegisteredFrameDelivery: @Sendable () async -> Void
 
 	init(player: NDIPlayer) {
+		self.init(
+			player: player,
+			registerFrames: { bufferingPolicy, including, onDroppedFrame in
+				await player.registeredFrames(
+					bufferingPolicy: bufferingPolicy,
+					including: including,
+					onDroppedFrame: onDroppedFrame,
+				)
+			},
+			synchronizeRegisteredFrameDelivery: {
+				await player.synchronizeFrameDelivery()
+			},
+		)
+	}
+
+	init(
+		player: NDIPlayer,
+		registerFrames: @escaping NDIFrameRegistrar,
+		synchronizeRegisteredFrameDelivery: @escaping @Sendable () async -> Void,
+	) {
 		self.id = .ndi(name: player.sourceName)
 		self.player = player
 		self.deliveryCoordinator = NDIFrameDeliveryCoordinator()
+		self.registerFrames = registerFrames
+		self.synchronizeRegisteredFrameDelivery = synchronizeRegisteredFrameDelivery
 	}
 
 	func frames() async -> any AsyncSequence<FrameDelivery, Never> {
@@ -25,21 +55,20 @@ struct NDIFrameSource: BufferedFrameSource {
 		onDrop: FrameSourceDropHandler?,
 	) async -> any AsyncSequence<FrameDelivery, Never> {
 		let isAudioEnabled = ndiAudioEnabled
-		let upstreamFrames = await player.registeredFrames(
-			// This bridge only sequences and forwards frames, so keeping its input
-			// unbounded prevents an upstream eviction from losing a boundary before
-			// the application can order it. The returned subscriber stream remains
-			// bounded according to the caller's policy.
-			bufferingPolicy: .unbounded,
-			including: { frame in
-				switch frame {
-				case .video, .marker:
-					true
-				case .audio:
-					isAudioEnabled
-				default:
-					false
-				}
+		let upstreamDropSequencer = NDIUpstreamDropSequencer()
+		let upstreamFrames = await registerFrames(
+			.lowLatency,
+			{ frame in
+				upstreamDropSequencer.shouldInclude(
+					frame,
+					isAudioEnabled: isAudioEnabled,
+				)
+			},
+			{ frame in
+				upstreamDropSequencer.recordEviction(
+					of: frame,
+					isAudioEnabled: isAudioEnabled,
+				)
 			},
 		)
 		return deliveryCoordinator.frames(
@@ -47,6 +76,8 @@ struct NDIFrameSource: BufferedFrameSource {
 			bufferingPolicy: bufferingPolicy,
 			onDrop: onDrop,
 			isAudioEnabled: isAudioEnabled,
+			upstreamDropSequencer: upstreamDropSequencer,
+			synchronizeUpstreamDelivery: synchronizeRegisteredFrameDelivery,
 		)
 	}
 
@@ -107,6 +138,8 @@ final class NDIFrameDeliveryCoordinator: @unchecked Sendable {
 		bufferingPolicy: FrameBufferingPolicy,
 		onDrop: FrameSourceDropHandler?,
 		isAudioEnabled: Bool,
+		upstreamDropSequencer: NDIUpstreamDropSequencer? = nil,
+		synchronizeUpstreamDelivery: @escaping @Sendable () async -> Void = {},
 	) -> AsyncStream<FrameDelivery> {
 		let id = UUID()
 		let buffer = FrameDeliveryBuffer(
@@ -123,7 +156,9 @@ final class NDIFrameDeliveryCoordinator: @unchecked Sendable {
 		let task = Task.detached(priority: .high) { [weak self, buffer] in
 			for await receivedFrame in upstreamFrames {
 				guard let frame = receivedFrame.frame(isAudioEnabled: isAudioEnabled) else { continue }
-				guard buffer.yield(frame) else { break }
+				await synchronizeUpstreamDelivery()
+				let drops = upstreamDropSequencer?.takeDrops(replacedBy: receivedFrame) ?? []
+				guard buffer.yield(frame, upstreamDrops: drops) else { break }
 			}
 			buffer.finish()
 			self?.removeSubscription(id: id, cancelTask: false)
@@ -156,7 +191,70 @@ final class NDIFrameDeliveryCoordinator: @unchecked Sendable {
 	}
 }
 
+final class NDIUpstreamDropSequencer: Sendable {
+	private struct State: Sendable {
+		var currentIncomingIdentity: NDIReceivedFrameIdentity?
+		var dropsByReplacement: [NDIReceivedFrameIdentity: [FrameSourceDrop]] = [:]
+	}
+
+	private let state = Mutex(State())
+
+	func shouldInclude(
+		_ frame: NDIReceivedFrame,
+		isAudioEnabled: Bool,
+	) -> Bool {
+		guard frame.frame(isAudioEnabled: isAudioEnabled) != nil else { return false }
+		let identity = frame.deliveryIdentity
+		precondition(identity != nil, "Every included NDI frame must have a delivery identity")
+		state.withLock { $0.currentIncomingIdentity = identity }
+		return true
+	}
+
+	func recordEviction(
+		of frame: NDIReceivedFrame,
+		isAudioEnabled: Bool,
+	) {
+		guard let droppedIdentity = frame.deliveryIdentity,
+		      let drop = frame.sourceDrop(isAudioEnabled: isAudioEnabled)
+		else {
+			preconditionFailure("Only included NDI frames can be evicted")
+		}
+		state.withLock { state in
+			guard let replacementIdentity = state.currentIncomingIdentity else {
+				preconditionFailure("An NDI eviction must have an incoming replacement")
+			}
+			var inheritedDrops = state.dropsByReplacement.removeValue(forKey: droppedIdentity) ?? []
+			inheritedDrops.append(drop)
+			state.dropsByReplacement[replacementIdentity, default: []].append(contentsOf: inheritedDrops)
+		}
+	}
+
+	func takeDrops(replacedBy frame: NDIReceivedFrame) -> [FrameSourceDrop] {
+		guard let identity = frame.deliveryIdentity else { return [] }
+		return state.withLock { $0.dropsByReplacement.removeValue(forKey: identity) ?? [] }
+	}
+}
+
+private enum NDIReceivedFrameIdentity: Hashable, Sendable {
+	case video(ObjectIdentifier)
+	case audio(ObjectIdentifier)
+	case marker(UUID)
+}
+
 private extension NDIReceivedFrame {
+	var deliveryIdentity: NDIReceivedFrameIdentity? {
+		switch self {
+		case let .video(frame):
+			.video(ObjectIdentifier(frame))
+		case let .audio(frame):
+			.audio(ObjectIdentifier(frame))
+		case let .marker(marker):
+			.marker(marker.id)
+		default:
+			nil
+		}
+	}
+
 	func frame(isAudioEnabled: Bool) -> Frame? {
 		switch self {
 		case let .video(frame):
@@ -168,6 +266,16 @@ private extension NDIReceivedFrame {
 		default:
 			nil
 		}
+	}
+
+	func sourceDrop(isAudioEnabled: Bool) -> FrameSourceDrop? {
+		guard let frame = frame(isAudioEnabled: isAudioEnabled) else { return nil }
+		return FrameSourceDrop(
+			media: frame.sourceDropMedia,
+			cause: .subscriberBuffer,
+			presentationTime: frame.presentationTime,
+			replacementSequence: nil,
+		)
 	}
 }
 

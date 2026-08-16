@@ -160,15 +160,23 @@ final class FrameDeliveryBuffer: @unchecked Sendable {
 	}
 
 	/// Returns whether the stream still had a subscriber for this delivery.
+	///
+	/// Upstream evictions are sequenced with the incoming delivery under the same
+	/// lock. A local eviction is reported first because it predates any upstream
+	/// frame that the incoming delivery replaced.
 	@discardableResult
-	func yield(_ frame: Frame) -> Bool {
+	func yield(
+		_ frame: Frame,
+		upstreamDrops: [FrameSourceDrop] = [],
+	) -> Bool {
 		state.withLock { state in
 			let delivery = FrameDelivery(sequence: state.nextSequence, frame: frame)
 			state.nextSequence += 1
 
+			let wasDelivered: Bool
 			switch state.continuation.yield(delivery) {
 			case .enqueued:
-				return true
+				wasDelivered = true
 			case let .dropped(droppedDelivery):
 				state.onDrop?(FrameSourceDrop(
 					media: droppedDelivery.frame.sourceDropMedia,
@@ -176,12 +184,20 @@ final class FrameDeliveryBuffer: @unchecked Sendable {
 					presentationTime: droppedDelivery.frame.presentationTime,
 					replacementSequence: delivery.sequence,
 				))
-				return true
+				wasDelivered = true
 			case .terminated:
-				return false
+				wasDelivered = false
 			@unknown default:
-				return false
+				wasDelivered = false
 			}
+
+			if wasDelivered {
+				for var drop in upstreamDrops {
+					drop.replacementSequence = delivery.sequence
+					state.onDrop?(drop)
+				}
+			}
+			return wasDelivered
 		}
 	}
 
