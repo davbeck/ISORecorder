@@ -69,9 +69,13 @@ public struct AvailableSpaceView: View {
 		}
 
 		// Low space can degrade or shorten a recording, but the source is still recording.
-		return availableSpace < 50 * 1000 * 1000 * 1000
-			? .warning("Storage is running low — \(message)")
-			: .normal(message)
+		if availableSpace < 1 * 1000 * 1000 * 1000 {
+			return .error("Storage is critically low — \(message)")
+		}
+		if availableSpace < 50 * 1000 * 1000 * 1000 {
+			return .warning("Storage is running low — \(message)")
+		}
+		return .normal(message)
 	}
 
 	private enum Presentation {
@@ -108,9 +112,11 @@ struct DiskSpace: Equatable {
 	static func space(for url: URL, fileManager: FileManager = .default) throws -> Self {
 		try ensureDestinationDirectoryAvailable(at: url, fileManager: fileManager)
 
+		// The usage-specific capacity values can include APFS purgeable space. An
+		// AVAssetWriter already in progress fails when it reaches that space, even
+		// if APFS reclaims it during the failed write, so only report capacity that
+		// is immediately writable.
 		let resourceValues = try? url.resourceValues(forKeys: [
-			.volumeAvailableCapacityForImportantUsageKey,
-			.volumeAvailableCapacityForOpportunisticUsageKey,
 			.volumeAvailableCapacityKey,
 			.volumeTotalCapacityKey,
 		])
@@ -120,8 +126,6 @@ struct DiskSpace: Equatable {
 				resourceValues?.volumeTotalCapacity.map(Int64.init),
 			]),
 			availableCapacity: bestCapacity([
-				resourceValues?.volumeAvailableCapacityForImportantUsage,
-				resourceValues?.volumeAvailableCapacityForOpportunisticUsage,
 				resourceValues?.volumeAvailableCapacity.map(Int64.init),
 			]),
 		)
