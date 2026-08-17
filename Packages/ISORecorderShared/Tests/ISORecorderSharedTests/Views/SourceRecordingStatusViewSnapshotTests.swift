@@ -47,12 +47,34 @@ struct SourceRecordingStatusViewSnapshotTests {
 			.environment(\.layoutDirection, .leftToRight)
 			.environment(\.locale, Locale(identifier: "en_US"))
 
-		let hostingView = NSHostingView(rootView: content)
+		let hostingView = FixedScaleHostingView(rootView: content)
 		hostingView.appearance = NSAppearance(named: appearanceName)
 		hostingView.frame = CGRect(origin: .zero, size: Self.snapshotSize)
 		hostingView.layoutSubtreeIfNeeded()
 
 		return hostingView
+	}
+}
+
+@MainActor
+private final class FixedScaleHostingView<Content: View>: NSHostingView<Content> {
+	override func bitmapImageRepForCachingDisplay(in rect: NSRect) -> NSBitmapImageRep? {
+		let scale: CGFloat = 2
+		let bitmap = NSBitmapImageRep(
+			bitmapDataPlanes: nil,
+			pixelsWide: Int((rect.width * scale).rounded(.up)),
+			pixelsHigh: Int((rect.height * scale).rounded(.up)),
+			bitsPerSample: 8,
+			samplesPerPixel: 4,
+			hasAlpha: true,
+			isPlanar: false,
+			colorSpaceName: .calibratedRGB,
+			bytesPerRow: 0,
+			bitsPerPixel: 0,
+		)
+
+		bitmap?.size = rect.size
+		return bitmap
 	}
 }
 
