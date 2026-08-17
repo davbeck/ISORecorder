@@ -1,3 +1,4 @@
+import Dependencies
 import os
 import Sharing
 import SwiftUI
@@ -5,6 +6,7 @@ import UniformTypeIdentifiers
 
 struct RecordSettingsView: View {
 	@Shared(.configuration) private var configuration
+	@Dependency(\.recordingVolumeController) private var recordingVolumeController
 
 	@State private var isFileImporterPresented: Bool = false
 	@State private var isAutomaticDeletionConfirmationPresented = false
@@ -26,6 +28,22 @@ struct RecordSettingsView: View {
 						isFileImporterPresented = true
 					}
 				}
+			}
+
+			Section("External Drive") {
+				Toggle(
+					"Mount recording drive when recording starts",
+					isOn: Binding($configuration).automaticallyMountRecordingVolumeSetting,
+				)
+				.toggleStyle(.checkbox)
+				.disabled(!isExternalRecordingDirectory)
+
+				Toggle(
+					"Unmount recording drive when recording stops",
+					isOn: Binding($configuration).automaticallyUnmountRecordingVolume,
+				)
+				.toggleStyle(.checkbox)
+				.disabled(!configuration.automaticallyMountRecordingVolume)
 			}
 
 			Section("Storage") {
@@ -57,15 +75,29 @@ struct RecordSettingsView: View {
 		} message: {
 			Text("ISORecorder will permanently delete the oldest recordings when storage is low. Recordings from today are always kept. This can’t be undone.")
 		}
-		.fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.folder]) { result in
-			switch result {
-			case let .success(url):
-				$configuration.withLock {
-					$0.recordingDirectory = url
-				}
-			case let .failure(error):
-				log.error("failed to import file", error)
+		.fileImporter(isPresented: $isFileImporterPresented, allowedContentTypes: [.folder]) {
+			folderSelectionCompleted($0)
+		}
+	}
+
+	private var isExternalRecordingDirectory: Bool {
+		configuration.recordingDirectory.isMountedBelowVolumesDirectory
+	}
+
+	private func folderSelectionCompleted(_ result: Result<URL, any Error>) {
+		switch result {
+		case let .success(url):
+			let information = recordingVolumeController.information(url)
+			$configuration.withLock {
+				$0.recordingDirectory = url
+				$0.recordingVolumeRelativePath = information?.identity.relativePath
+				$0.recordingVolumeName = information?.identity.name
+				$0.recordingVolumeUUID = information?.identity.uuid
+				$0.automaticallyMountRecordingVolume = information?.isExternal == true
+				$0.automaticallyUnmountRecordingVolume = false
 			}
+		case let .failure(error):
+			log.error("failed to import file", error)
 		}
 	}
 
@@ -82,6 +114,18 @@ struct RecordSettingsView: View {
 				}
 			},
 		)
+	}
+}
+
+private extension Configuration {
+	var automaticallyMountRecordingVolumeSetting: Bool {
+		get { automaticallyMountRecordingVolume }
+		set {
+			automaticallyMountRecordingVolume = newValue
+			if !newValue {
+				automaticallyUnmountRecordingVolume = false
+			}
+		}
 	}
 }
 

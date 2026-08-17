@@ -12,8 +12,11 @@ internal import Combine
 public protocol RecordingManagerProtocol: Sendable {
 	func start() async
 	func stop() async
+	func setActive(_ active: Bool) async
 
-	var isActive: Bool { get nonmutating set }
+	var isActive: Bool { get }
+	var isStartingRecording: Bool { get }
+	var isStoppingRecording: Bool { get }
 
 	var currentItemName: String { get nonmutating set }
 
@@ -27,12 +30,6 @@ public protocol RecordingManagerProtocol: Sendable {
 	func update(source: Source) -> Task<Void, Never>?
 
 	func chop()
-}
-
-extension RecordingManagerProtocol {
-	func setActive(_ active: Bool) {
-		self.isActive = active
-	}
 }
 
 @MainActor
@@ -127,13 +124,18 @@ final class RecordingManager: RecordingManagerProtocol {
 	@Dependency(\.recordingDestinationAvailability) private var recordingDestinationAvailability
 
 	@ObservationIgnored
+	@Dependency(\.recordingVolumeController) private var recordingVolumeController
+
+	@ObservationIgnored
 	@Dependency(\.recordingRetention) private var recordingRetention
 
 	private var isProPresenterActive: Bool? {
 		didSet {
 			guard isProPresenterActive != oldValue else { return }
-			if !isStopping, let isProPresenterActive {
-				self.isActive = isProPresenterActive
+			if !isShuttingDown, let isProPresenterActive {
+				proPresenterRecordingTransitionTask = Task { [weak self] in
+					await self?.setActive(isProPresenterActive)
+				}
 			}
 		}
 	}
@@ -149,7 +151,16 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 	}
 
-	private var isStopping = false
+	private(set) var isStartingRecording = false
+	private(set) var isStoppingRecording = false
+	private var desiredIsActive = false
+	private var isShuttingDown = false
+	@ObservationIgnored
+	private var recordingTransitionTask: Task<Void, Never>?
+	@ObservationIgnored
+	private(set) var proPresenterRecordingTransitionTask: Task<Void, Never>?
+	private var resolvedRecordingDirectory: (configured: URL, resolved: URL)?
+	private var activeRecordingVolumeURL: URL?
 
 	private(set) var recordingDirectory = Configuration.defaultRecordingDirectoryURL
 
@@ -192,6 +203,8 @@ final class RecordingManager: RecordingManagerProtocol {
 		recordingDirectoryTask?.cancel()
 		recordingRetentionTask?.cancel()
 		unavailableSourcesTask?.cancel()
+		recordingTransitionTask?.cancel()
+		proPresenterRecordingTransitionTask?.cancel()
 	}
 
 	func trackRecordingDirectory() {
@@ -223,11 +236,25 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	func updateRecordingDirectory() {
 		let preferredDirectory = configuration.recordingDirectory
+		let resolvedDirectory: URL
+		if
+			let resolvedRecordingDirectory,
+			resolvedRecordingDirectory.configured == preferredDirectory,
+			recordingDestinationAvailability.ensureAvailable(resolvedRecordingDirectory.resolved)
+		{
+			resolvedDirectory = resolvedRecordingDirectory.resolved
+		} else {
+			resolvedRecordingDirectory = nil
+			resolvedDirectory = preferredDirectory
+		}
 		let shouldUseFallback = preferredDirectory != Configuration.defaultRecordingDirectoryURL
-			&& !recordingDestinationAvailability.ensureAvailable(preferredDirectory)
+			&& !recordingDestinationAvailability.ensureAvailable(resolvedDirectory)
 		let newRecordingDirectory = shouldUseFallback
 			? Configuration.defaultRecordingDirectoryURL
-			: preferredDirectory
+			: resolvedDirectory
+		if !shouldUseFallback {
+			updateRecordingVolumeInformation(from: resolvedDirectory)
+		}
 
 		guard newRecordingDirectory != recordingDirectory
 			|| shouldUseFallback != isUsingFallbackRecordingDirectory
@@ -235,6 +262,22 @@ final class RecordingManager: RecordingManagerProtocol {
 
 		recordingDirectory = newRecordingDirectory
 		isUsingFallbackRecordingDirectory = shouldUseFallback
+	}
+
+	private func updateRecordingVolumeInformation(from directory: URL) {
+		guard
+			let information = recordingVolumeController.information(directory),
+			information.isExternal,
+			configuration.recordingVolumeRelativePath != information.identity.relativePath
+			|| configuration.recordingVolumeName != information.identity.name
+			|| configuration.recordingVolumeUUID != information.identity.uuid
+		else { return }
+
+		$configuration.withLock {
+			$0.recordingVolumeRelativePath = information.identity.relativePath
+			$0.recordingVolumeName = information.identity.name
+			$0.recordingVolumeUUID = information.identity.uuid
+		}
 	}
 
 	private func startRecordingRetentionChecks() {
@@ -280,24 +323,114 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 	}
 
+	func setActive(_ active: Bool) async {
+		guard !isShuttingDown || !active else { return }
+
+		desiredIsActive = active
+		if recordingTransitionTask == nil {
+			recordingTransitionTask = Task { [weak self] in
+				await self?.runRecordingTransitions()
+			}
+		}
+		await recordingTransitionTask?.value
+	}
+
+	private func runRecordingTransitions() async {
+		while desiredIsActive != isActive {
+			if desiredIsActive {
+				await startRecording()
+			} else {
+				await stopRecording()
+			}
+		}
+		recordingTransitionTask = nil
+	}
+
+	private func startRecording() async {
+		isStartingRecording = true
+		activeRecordingVolumeURL = nil
+		await prepareRecordingDirectory()
+
+		guard desiredIsActive, !isShuttingDown else {
+			await unmountActiveRecordingVolumeIfNeeded()
+			isStartingRecording = false
+			return
+		}
+
+		if let information = recordingVolumeController.information(recordingDirectory), information.isExternal {
+			activeRecordingVolumeURL = information.mountedVolumeURL
+		}
+		isActive = true
+		let recorderStartTasks = reconcileCapture()
+		for task in recorderStartTasks {
+			await task.value
+		}
+		isStartingRecording = false
+	}
+
+	private func prepareRecordingDirectory() async {
+		updateRecordingDirectory()
+		guard
+			isUsingFallbackRecordingDirectory,
+			configuration.automaticallyMountRecordingVolume,
+			let identity = configuration.recordingVolumeIdentity
+		else { return }
+
+		do {
+			guard let volumeURL = try await recordingVolumeController.mount(identity) else { return }
+			activeRecordingVolumeURL = volumeURL
+			let mountedDirectory = identity.destinationURL(mountedAt: volumeURL)
+			guard recordingDestinationAvailability.ensureAvailable(mountedDirectory) else { return }
+
+			resolvedRecordingDirectory = (
+				configured: configuration.recordingDirectory,
+				resolved: mountedDirectory,
+			)
+			updateRecordingDirectory()
+		} catch {
+			log.error("Failed to mount the recording volume", error)
+		}
+	}
+
+	private func stopRecording() async {
+		isStoppingRecording = true
+		isActive = false
+		reconcileCapture()
+		await waitForRecorderStops()
+		await unmountActiveRecordingVolumeIfNeeded()
+		isStoppingRecording = false
+	}
+
+	private func unmountActiveRecordingVolumeIfNeeded() async {
+		defer { activeRecordingVolumeURL = nil }
+		if
+			configuration.automaticallyMountRecordingVolume,
+			configuration.automaticallyUnmountRecordingVolume,
+			let activeRecordingVolumeURL
+		{
+			do {
+				try await recordingVolumeController.unmount(activeRecordingVolumeURL)
+				resolvedRecordingDirectory = nil
+				updateRecordingDirectory()
+			} catch {
+				log.error("Failed to unmount the recording volume", error)
+			}
+		}
+	}
+
 	func stop() async {
-		guard !isStopping else {
+		guard !isShuttingDown else {
+			await recordingTransitionTask?.value
 			await waitForRecorderStops()
 			return
 		}
 
-		isStopping = true
-		isActive = false
+		isShuttingDown = true
+		await setActive(false)
 		recordingDirectoryTask?.cancel()
 		recordingDirectoryTask = nil
 		unavailableSourcesTask?.cancel()
 		unavailableSourcesTask = nil
-
-		let recorders = Array(recorders.values)
-		self.recorders.removeAll()
-		for recorder in recorders {
-			beginStopping(recorder)
-		}
 
 		await waitForRecorderStops()
 	}
@@ -381,7 +514,7 @@ final class RecordingManager: RecordingManagerProtocol {
 	}
 
 	func trackCapture() {
-		withObservationTracking {
+		_ = withObservationTracking {
 			self.reconcileCapture()
 		} onChange: { [weak self] in
 			guard let self else { return }
@@ -393,8 +526,10 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 	}
 
-	private func reconcileCapture() {
-		guard !isStopping else { return }
+	@discardableResult
+	private func reconcileCapture() -> [Task<Void, Never>] {
+		guard !isShuttingDown || !isActive else { return [] }
+		var recorderStartTasks: [Task<Void, Never>] = []
 
 		if isActive {
 			let sources = sources
@@ -447,8 +582,11 @@ final class RecordingManager: RecordingManagerProtocol {
 					)
 					recorders[source.id] = recorder
 
-					recorderCommands.enqueue(for: recorder) { recorder in
-						await recorder.start()
+					if let task = recorderCommands.enqueue(
+						for: recorder,
+						operation: { recorder in await recorder.start() },
+					) {
+						recorderStartTasks.append(task)
 					}
 				}
 			}
@@ -459,6 +597,8 @@ final class RecordingManager: RecordingManagerProtocol {
 			}
 			recorders.removeAll()
 		}
+
+		return recorderStartTasks
 	}
 
 	private func beginStopping(_ recorder: StreamSession) {
@@ -532,12 +672,26 @@ final class RecordingManager: RecordingManagerProtocol {
 final class RecordingManagerMock: RecordingManagerProtocol {
 	func start() async {}
 	func stop() async {
-		isActive = false
+		await setActive(false)
+	}
+
+	func setActive(_ active: Bool) async {
+		if active {
+			isStartingRecording = true
+			isActive = true
+			isStartingRecording = false
+		} else {
+			isStoppingRecording = true
+			isActive = false
+			isStoppingRecording = false
+		}
 	}
 
 	func update(source: Source) -> Task<Void, Never>? { nil }
 
 	var isActive: Bool = false
+	var isStartingRecording = false
+	var isStoppingRecording = false
 
 	var currentItemName: String = ""
 

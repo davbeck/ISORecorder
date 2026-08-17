@@ -282,6 +282,378 @@ struct RecordingManagerTests {
 	}
 
 	@Test
+	func recordingStartUsesResolvedPathWithoutMounting() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		let volumeURL = URL(filePath: "/Volumes/Recordings")
+		let identity = RecordingVolumeIdentity(
+			relativePath: "ISO",
+			name: "Recordings",
+			uuid: UUID(uuidString: "E3D913B8-C793-41DC-AD85-50C6EEDC2B84"),
+		)
+		let mountCalls = LockIsolated<[RecordingVolumeIdentity]>([])
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = identity.relativePath
+			$0.recordingVolumeName = identity.name
+			$0.recordingVolumeUUID = identity.uuid
+			$0.automaticallyMountRecordingVolume = true
+		}
+
+		await withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == preferredDirectory
+			}
+			$0.recordingVolumeController = RecordingVolumeController(
+				information: { directory in
+					guard directory == preferredDirectory else { return nil }
+					return RecordingVolumeInformation(
+						identity: identity,
+						mountedVolumeURL: volumeURL,
+						isExternal: true,
+					)
+				},
+				mount: { identity in
+					mountCalls.withValue { $0.append(identity) }
+					return volumeURL
+				},
+				unmount: { _ in },
+			)
+		} operation: {
+			let manager = RecordingManager()
+
+			await manager.setActive(true)
+
+			expectNoDifference(mountCalls.value, [])
+			expectNoDifference(manager.recordingDirectory, preferredDirectory)
+			expectNoDifference(manager.isActive, true)
+		}
+	}
+
+	@Test
+	func resolvedLegacyRecordingPathSavesItsVolumeUUID() {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		let volumeURL = URL(filePath: "/Volumes/Recordings")
+		let uuid = UUID(uuidString: "E3D913B8-C793-41DC-AD85-50C6EEDC2B84")
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = "ISO"
+			$0.recordingVolumeName = "Recordings"
+			$0.recordingVolumeUUID = nil
+		}
+
+		withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == preferredDirectory
+			}
+			$0.recordingVolumeController = RecordingVolumeController(
+				information: { directory in
+					guard directory == preferredDirectory else { return nil }
+					return RecordingVolumeInformation(
+						identity: RecordingVolumeIdentity(
+							relativePath: "ISO",
+							name: "Recordings",
+							uuid: uuid,
+						),
+						mountedVolumeURL: volumeURL,
+						isExternal: true,
+					)
+				},
+				mount: { _ in nil },
+				unmount: { _ in },
+			)
+		} operation: {
+			let manager = RecordingManager()
+
+			manager.updateRecordingDirectory()
+
+			expectNoDifference(configuration.recordingVolumeRelativePath, "ISO")
+			expectNoDifference(configuration.recordingVolumeName, "Recordings")
+			expectNoDifference(configuration.recordingVolumeUUID, uuid)
+		}
+	}
+
+	@Test
+	func recordingStartMountsSavedVolumeAndUsesItsActualMountPoint() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		let volumeURL = URL(filePath: "/Volumes/Recordings 1")
+		let mountedDirectory = volumeURL.appending(component: "ISO", directoryHint: .isDirectory)
+		let identity = RecordingVolumeIdentity(
+			relativePath: "ISO",
+			name: "Recordings",
+			uuid: UUID(uuidString: "E3D913B8-C793-41DC-AD85-50C6EEDC2B84"),
+		)
+		let mountCalls = LockIsolated<[RecordingVolumeIdentity]>([])
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = identity.relativePath
+			$0.recordingVolumeName = identity.name
+			$0.recordingVolumeUUID = identity.uuid
+			$0.automaticallyMountRecordingVolume = true
+		}
+
+		await withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == mountedDirectory
+			}
+			$0.recordingVolumeController = RecordingVolumeController(
+				information: { directory in
+					guard directory == mountedDirectory else { return nil }
+					return RecordingVolumeInformation(
+						identity: identity,
+						mountedVolumeURL: volumeURL,
+						isExternal: true,
+					)
+				},
+				mount: { mountedIdentity in
+					mountCalls.withValue { $0.append(mountedIdentity) }
+					return volumeURL
+				},
+				unmount: { _ in },
+			)
+		} operation: {
+			let manager = RecordingManager()
+
+			await manager.setActive(true)
+
+			expectNoDifference(mountCalls.value, [identity])
+			expectNoDifference(manager.recordingDirectory, mountedDirectory)
+			expectNoDifference(manager.isUsingFallbackRecordingDirectory, false)
+			expectNoDifference(manager.isActive, true)
+		}
+	}
+
+	@Test
+	func recordingStartShowsProgressWhileMounting() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		let volumeURL = URL(filePath: "/Volumes/Recordings")
+		let mountStarted = RecordingManagerTestGate()
+		let mountRelease = RecordingManagerTestGate()
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = "ISO"
+			$0.recordingVolumeName = "Recordings"
+			$0.automaticallyMountRecordingVolume = true
+		}
+
+		await withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == volumeURL.appending(component: "ISO", directoryHint: .isDirectory)
+			}
+			$0.recordingVolumeController = RecordingVolumeController(
+				information: { _ in nil },
+				mount: { _ in
+					await mountStarted.open()
+					await mountRelease.wait()
+					return volumeURL
+				},
+				unmount: { _ in },
+			)
+		} operation: {
+			let manager = RecordingManager()
+			let startTask = Task { await manager.setActive(true) }
+			await mountStarted.wait()
+
+			expectNoDifference(manager.isStartingRecording, true)
+			expectNoDifference(manager.isStoppingRecording, false)
+			expectNoDifference(manager.isActive, false)
+
+			await mountRelease.open()
+			await startTask.value
+
+			expectNoDifference(manager.isStartingRecording, false)
+			expectNoDifference(manager.isActive, true)
+		}
+	}
+
+	@Test
+	func canceledRecordingStartUnmountsTheVolumeItMounted() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		let volumeURL = URL(filePath: "/Volumes/Recordings")
+		let mountedDirectory = volumeURL.appending(component: "ISO", directoryHint: .isDirectory)
+		let mountStarted = RecordingManagerTestGate()
+		let mountRelease = RecordingManagerTestGate()
+		let unmountCalls = LockIsolated<[URL]>([])
+		let identity = RecordingVolumeIdentity(relativePath: "ISO", name: "Recordings", uuid: nil)
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = identity.relativePath
+			$0.recordingVolumeName = identity.name
+			$0.automaticallyMountRecordingVolume = true
+			$0.automaticallyUnmountRecordingVolume = true
+		}
+
+		await withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == mountedDirectory
+			}
+			$0.recordingVolumeController = RecordingVolumeController(
+				information: { directory in
+					guard directory == mountedDirectory else { return nil }
+					return RecordingVolumeInformation(
+						identity: identity,
+						mountedVolumeURL: volumeURL,
+						isExternal: true,
+					)
+				},
+				mount: { _ in
+					await mountStarted.open()
+					await mountRelease.wait()
+					return volumeURL
+				},
+				unmount: { url in unmountCalls.withValue { $0.append(url) } },
+			)
+		} operation: {
+			let manager = RecordingManager()
+			let startTask = Task { await manager.setActive(true) }
+			await mountStarted.wait()
+			let stopTask = Task { await manager.setActive(false) }
+			await Task.megaYield()
+
+			await mountRelease.open()
+			await startTask.value
+			await stopTask.value
+
+			expectNoDifference(unmountCalls.value, [volumeURL])
+			expectNoDifference(manager.isActive, false)
+			expectNoDifference(manager.isStartingRecording, false)
+		}
+	}
+
+	@Test
+	func fallbackRecordingDoesNotTryToUnmountTheInternalVolume() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		let internalVolumeURL = URL(filePath: "/")
+		let unmountCalls = LockIsolated<[URL]>([])
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = "ISO"
+			$0.recordingVolumeName = "Recordings"
+			$0.automaticallyMountRecordingVolume = true
+			$0.automaticallyUnmountRecordingVolume = true
+		}
+
+		await withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == Configuration.defaultRecordingDirectoryURL
+			}
+			$0.recordingVolumeController = RecordingVolumeController(
+				information: { directory in
+					guard directory == Configuration.defaultRecordingDirectoryURL else { return nil }
+					return RecordingVolumeInformation(
+						identity: RecordingVolumeIdentity(relativePath: "", name: "Macintosh HD", uuid: nil),
+						mountedVolumeURL: internalVolumeURL,
+						isExternal: false,
+					)
+				},
+				mount: { _ in nil },
+				unmount: { url in unmountCalls.withValue { $0.append(url) } },
+			)
+		} operation: {
+			let manager = RecordingManager()
+
+			await manager.setActive(true)
+			await manager.setActive(false)
+
+			expectNoDifference(unmountCalls.value, [])
+			expectNoDifference(manager.recordingDirectory, Configuration.defaultRecordingDirectoryURL)
+		}
+	}
+
+	@Test
+	func recordingStopUnmountsDriveThatWasAlreadyMounted() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		let volumeURL = URL(filePath: "/Volumes/Recordings")
+		let unmountCalls = LockIsolated<[URL]>([])
+		let identity = RecordingVolumeIdentity(relativePath: "ISO", name: "Recordings", uuid: nil)
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = identity.relativePath
+			$0.recordingVolumeName = identity.name
+			$0.automaticallyMountRecordingVolume = true
+			$0.automaticallyUnmountRecordingVolume = true
+		}
+
+		await withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == preferredDirectory
+			}
+			$0.recordingVolumeController = RecordingVolumeController(
+				information: { directory in
+					guard directory == preferredDirectory else { return nil }
+					return RecordingVolumeInformation(
+						identity: identity,
+						mountedVolumeURL: volumeURL,
+						isExternal: true,
+					)
+				},
+				mount: { _ in Issue.record("A resolved recording path should not be mounted")
+					return nil
+				},
+				unmount: { url in unmountCalls.withValue { $0.append(url) } },
+			)
+		} operation: {
+			let manager = RecordingManager()
+			await manager.setActive(true)
+
+			await manager.setActive(false)
+
+			expectNoDifference(unmountCalls.value, [volumeURL])
+			expectNoDifference(manager.isActive, false)
+		}
+	}
+
+	@Test
+	func recordingStopShowsProgressWhileUnmounting() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		let volumeURL = URL(filePath: "/Volumes/Recordings")
+		let unmountStarted = RecordingManagerTestGate()
+		let unmountRelease = RecordingManagerTestGate()
+		let identity = RecordingVolumeIdentity(relativePath: "ISO", name: "Recordings", uuid: nil)
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = identity.relativePath
+			$0.recordingVolumeName = identity.name
+			$0.automaticallyMountRecordingVolume = true
+			$0.automaticallyUnmountRecordingVolume = true
+		}
+
+		await withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == preferredDirectory
+			}
+			$0.recordingVolumeController = RecordingVolumeController(
+				information: { directory in
+					guard directory == preferredDirectory else { return nil }
+					return RecordingVolumeInformation(
+						identity: identity,
+						mountedVolumeURL: volumeURL,
+						isExternal: true,
+					)
+				},
+				mount: { _ in nil },
+				unmount: { _ in
+					await unmountStarted.open()
+					await unmountRelease.wait()
+				},
+			)
+		} operation: {
+			let manager = RecordingManager()
+			await manager.setActive(true)
+			let stopTask = Task { await manager.setActive(false) }
+			await unmountStarted.wait()
+
+			expectNoDifference(manager.isStartingRecording, false)
+			expectNoDifference(manager.isStoppingRecording, true)
+			expectNoDifference(manager.isActive, false)
+
+			await unmountRelease.open()
+			await stopTask.value
+
+			expectNoDifference(manager.isStoppingRecording, false)
+		}
+	}
+
+	@Test
 	func deletesOldRecordingsWhenEnabled() async {
 		let now = Date(timeIntervalSince1970: 1_787_000_000)
 		var calendar = Calendar(identifier: .gregorian)
@@ -624,7 +996,7 @@ struct RecordingManagerTests {
 	// MARK: - ProPresenter Integration
 
 	@Test
-	func trackIsActiveSetsActiveWhenCaptureStatusIsActive() {
+	func trackIsActiveSetsActiveWhenCaptureStatusIsActive() async {
 		$configuration.withLock {
 			$0.proPresenter.startAndStopOnCapture = true
 		}
@@ -632,7 +1004,7 @@ struct RecordingManagerTests {
 		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
 		mock.captureStatus = CaptureStatus.stub(status: .active)
 
-		withDependencies {
+		await withDependencies {
 			$0.proPresenter = ProPresenterDependency(
 				client: { ProPresenterClient(mock) },
 			)
@@ -642,13 +1014,14 @@ struct RecordingManagerTests {
 			#expect(manager.isActive == false)
 
 			manager.trackIsActive()
+			await manager.proPresenterRecordingTransitionTask?.value
 
 			#expect(manager.isActive == true)
 		}
 	}
 
 	@Test
-	func trackIsActiveUpdatesWhenCaptureStatusChanges() {
+	func trackIsActiveUpdatesWhenCaptureStatusChanges() async {
 		$configuration.withLock {
 			$0.proPresenter.startAndStopOnCapture = true
 		}
@@ -656,7 +1029,7 @@ struct RecordingManagerTests {
 		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
 		mock.captureStatus = CaptureStatus.stub(status: .inactive)
 
-		withDependencies {
+		await withDependencies {
 			$0.proPresenter = ProPresenterDependency(
 				client: { ProPresenterClient(mock) },
 			)
@@ -668,20 +1041,22 @@ struct RecordingManagerTests {
 
 			// Change capture status to active - observation should trigger update
 			mock.captureStatus = CaptureStatus.stub(status: .active)
-			RunLoop.main.run(until: Date())
+			await MainActor.run { RunLoop.main.run(until: Date()) }
+			await manager.proPresenterRecordingTransitionTask?.value
 
 			#expect(manager.isActive == true)
 
 			// Change back to inactive
 			mock.captureStatus = CaptureStatus.stub(status: .inactive)
-			RunLoop.main.run(until: Date())
+			await MainActor.run { RunLoop.main.run(until: Date()) }
+			await manager.proPresenterRecordingTransitionTask?.value
 
 			#expect(manager.isActive == false)
 		}
 	}
 
 	@Test
-	func trackIsActiveSetsInactiveWhenCaptureStatusIsInactive() {
+	func trackIsActiveSetsInactiveWhenCaptureStatusIsInactive() async {
 		$configuration.withLock {
 			$0.proPresenter.startAndStopOnCapture = true
 		}
@@ -689,7 +1064,7 @@ struct RecordingManagerTests {
 		let mock = ProPresenterClientMock(baseURL: URL(string: "http://localhost:50001")!)
 		mock.captureStatus = CaptureStatus.stub(status: .inactive)
 
-		withDependencies {
+		await withDependencies {
 			$0.proPresenter = ProPresenterDependency(
 				client: { ProPresenterClient(mock) },
 			)
@@ -698,6 +1073,7 @@ struct RecordingManagerTests {
 			manager.isActive = true // Start active
 
 			manager.trackIsActive()
+			await manager.proPresenterRecordingTransitionTask?.value
 
 			#expect(manager.isActive == false)
 		}

@@ -15,6 +15,11 @@ struct ConfigurationTests {
 		#expect(config.proPresenter.chopOnItem == true)
 		#expect(config.proPresenter.startAndStopOnCapture == false)
 		#expect(config.recordingDirectory == Configuration.defaultRecordingDirectoryURL)
+		expectNoDifference(config.recordingVolumeRelativePath, nil)
+		expectNoDifference(config.recordingVolumeName, nil)
+		expectNoDifference(config.recordingVolumeUUID, nil)
+		expectNoDifference(config.automaticallyMountRecordingVolume, false)
+		expectNoDifference(config.automaticallyUnmountRecordingVolume, false)
 		expectNoDifference(config.automaticallyDeleteOldRecordings, false)
 	}
 
@@ -29,7 +34,12 @@ struct ConfigurationTests {
 		config.proPresenter.enabled = false
 		config.proPresenter.chopOnItem = false
 		config.proPresenter.startAndStopOnCapture = false
-		config.recordingDirectory = URL(filePath: "/tmp/recordings")
+		config.recordingDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		config.recordingVolumeRelativePath = "ISO"
+		config.recordingVolumeName = "Recordings"
+		config.recordingVolumeUUID = UUID(uuidString: "E3D913B8-C793-41DC-AD85-50C6EEDC2B84")
+		config.automaticallyMountRecordingVolume = true
+		config.automaticallyUnmountRecordingVolume = true
 		config.automaticallyDeleteOldRecordings = true
 
 		let encoder = JSONEncoder()
@@ -47,7 +57,15 @@ struct ConfigurationTests {
 		#expect(decoded.proPresenter.enabled == false)
 		#expect(decoded.proPresenter.chopOnItem == false)
 		#expect(decoded.proPresenter.startAndStopOnCapture == false)
-		#expect(decoded.recordingDirectory == URL(filePath: "/tmp/recordings"))
+		#expect(decoded.recordingDirectory == URL(filePath: "/Volumes/Recordings/ISO"))
+		expectNoDifference(decoded.recordingVolumeRelativePath, "ISO")
+		expectNoDifference(decoded.recordingVolumeName, "Recordings")
+		expectNoDifference(
+			decoded.recordingVolumeUUID,
+			UUID(uuidString: "E3D913B8-C793-41DC-AD85-50C6EEDC2B84"),
+		)
+		expectNoDifference(decoded.automaticallyMountRecordingVolume, true)
+		expectNoDifference(decoded.automaticallyUnmountRecordingVolume, true)
 		expectNoDifference(decoded.automaticallyDeleteOldRecordings, true)
 	}
 
@@ -72,6 +90,8 @@ struct ConfigurationTests {
 		#expect(config.proPresenter.chopOnItem == true)
 		#expect(config.proPresenter.startAndStopOnCapture == false)
 		#expect(config.recordingDirectory == Configuration.defaultRecordingDirectoryURL)
+		expectNoDifference(config.automaticallyMountRecordingVolume, false)
+		expectNoDifference(config.automaticallyUnmountRecordingVolume, false)
 		expectNoDifference(config.automaticallyDeleteOldRecordings, false)
 	}
 
@@ -84,6 +104,53 @@ struct ConfigurationTests {
 
 		#expect(config.sources.isEmpty)
 		#expect(config.recordingDirectory == Configuration.defaultRecordingDirectoryURL)
+		expectNoDifference(config.automaticallyMountRecordingVolume, false)
+		expectNoDifference(config.automaticallyUnmountRecordingVolume, false)
 		expectNoDifference(config.automaticallyDeleteOldRecordings, false)
+	}
+
+	@Test func externalRecordingDirectoryDefaultsToAutomaticMounting() throws {
+		let json = """
+		{
+			"sources": [],
+			"recordingDirectory": "file:///Volumes/Recordings/ISO"
+		}
+		"""
+
+		let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+
+		expectNoDifference(config.recordingVolumeRelativePath, "ISO")
+		expectNoDifference(config.recordingVolumeName, "Recordings")
+		expectNoDifference(config.recordingVolumeUUID, nil)
+		expectNoDifference(config.automaticallyMountRecordingVolume, true)
+		expectNoDifference(config.automaticallyUnmountRecordingVolume, false)
+	}
+
+	@Test func externalRecordingDirectoryInitializerInfersVolumeLocation() {
+		let config = Configuration(
+			recordingDirectory: URL(filePath: "/Volumes/Recordings/ISO"),
+		)
+
+		expectNoDifference(config.recordingVolumeRelativePath, "ISO")
+		expectNoDifference(config.recordingVolumeName, "Recordings")
+		expectNoDifference(config.recordingVolumeUUID, nil)
+		expectNoDifference(config.automaticallyMountRecordingVolume, true)
+		expectNoDifference(config.automaticallyUnmountRecordingVolume, false)
+	}
+
+	@Test func automaticUnmountingIsDisabledWhenAutomaticMountingIsDisabled() throws {
+		let json = """
+		{
+			"sources": [],
+			"recordingDirectory": "file:///Volumes/Recordings/ISO",
+			"automaticallyMountRecordingVolume": false,
+			"automaticallyUnmountRecordingVolume": true
+		}
+		"""
+
+		let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+
+		expectNoDifference(config.automaticallyMountRecordingVolume, false)
+		expectNoDifference(config.automaticallyUnmountRecordingVolume, false)
 	}
 }

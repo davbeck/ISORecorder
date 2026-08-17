@@ -92,13 +92,19 @@ struct ISORecorderApp: App {
 			}
 
 			Section {
-				if manager.isActive {
+				if manager.isStartingRecording {
+					ProgressView("Starting Recording…")
+						.controlSize(.small)
+				} else if manager.isStoppingRecording {
+					ProgressView("Stopping Recording…")
+						.controlSize(.small)
+				} else if manager.isActive {
 					Button("Stop Recording") {
-						manager.isActive = false
+						Task { await manager.setActive(false) }
 					}
 				} else {
 					Button("Start Recording") {
-						manager.isActive = true
+						Task { await manager.setActive(true) }
 					}
 				}
 			}

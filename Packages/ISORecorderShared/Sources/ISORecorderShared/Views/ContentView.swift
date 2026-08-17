@@ -36,16 +36,24 @@ public struct ContentView: View {
 	fileprivate func topBar() -> some View {
 		HStack(spacing: 0) {
 			Button {
-				manager.isActive.toggle()
+				Task { await recordingButtonTapped() }
 			} label: {
-				Label(manager.isActive ? "Stop" : "Start", systemSymbol: .recordCircle)
-					.foregroundStyle(manager.isActive ? Color.red : Color.primary)
-					.padding(.horizontal)
+				if manager.isStartingRecording || manager.isStoppingRecording {
+					ProgressView()
+						.controlSize(.small)
+						.padding(.horizontal)
+				} else {
+					Image(systemSymbol: .recordCircle)
+						.foregroundStyle(manager.isActive ? Color.red : Color.primary)
+						.padding(.horizontal)
+				}
 			}
-			.labelStyle(.iconOnly)
 			.buttonStyle(.interface)
 			.font(.largeTitle)
 			.imageScale(.large)
+			.disabled(manager.isStartingRecording || manager.isStoppingRecording)
+			.accessibilityLabel(recordingButtonLabel)
+			.help(recordingButtonLabel)
 
 			Divider()
 
@@ -86,6 +94,22 @@ public struct ContentView: View {
 			.padding()
 		}
 		.fixedSize(horizontal: false, vertical: true)
+	}
+
+	private var recordingButtonLabel: String {
+		if manager.isStartingRecording {
+			"Starting Recording"
+		} else if manager.isStoppingRecording {
+			"Stopping Recording"
+		} else if manager.isActive {
+			"Stop Recording"
+		} else {
+			"Start Recording"
+		}
+	}
+
+	private func recordingButtonTapped() async {
+		await manager.setActive(!manager.isActive)
 	}
 }
 

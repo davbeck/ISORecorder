@@ -33,17 +33,35 @@ public struct Configuration: Codable, Equatable, Sendable {
 
 	public static let defaultRecordingDirectoryURL = URL.moviesDirectory.appending(component: "Recordings")
 	public var recordingDirectory: URL
+	public var recordingVolumeRelativePath: String?
+	public var recordingVolumeName: String?
+	public var recordingVolumeUUID: UUID?
+	public var automaticallyMountRecordingVolume: Bool
+	public var automaticallyUnmountRecordingVolume: Bool
 	public var automaticallyDeleteOldRecordings: Bool
 
 	public init(
 		sources: [Source] = [],
 		proPresenter: ProPresenter = .init(),
 		recordingDirectory: URL = Configuration.defaultRecordingDirectoryURL,
+		recordingVolumeRelativePath: String? = nil,
+		recordingVolumeName: String? = nil,
+		recordingVolumeUUID: UUID? = nil,
+		automaticallyMountRecordingVolume: Bool? = nil,
+		automaticallyUnmountRecordingVolume: Bool = false,
 		automaticallyDeleteOldRecordings: Bool = false,
 	) {
+		let inferredVolume = RecordingVolumeIdentity.inferred(from: recordingDirectory)
 		self.sources = sources
 		self.proPresenter = proPresenter
 		self.recordingDirectory = recordingDirectory
+		self.recordingVolumeRelativePath = recordingVolumeRelativePath ?? inferredVolume?.relativePath
+		self.recordingVolumeName = recordingVolumeName ?? inferredVolume?.name
+		self.recordingVolumeUUID = recordingVolumeUUID
+		self.automaticallyMountRecordingVolume = automaticallyMountRecordingVolume
+			?? recordingDirectory.isMountedBelowVolumesDirectory
+		self.automaticallyUnmountRecordingVolume = automaticallyUnmountRecordingVolume
+			&& self.automaticallyMountRecordingVolume
 		self.automaticallyDeleteOldRecordings = automaticallyDeleteOldRecordings
 	}
 
@@ -54,6 +72,11 @@ public struct Configuration: Codable, Equatable, Sendable {
 		case audioDeviceIDs // Legacy
 		case proPresenter
 		case recordingDirectory
+		case recordingVolumeRelativePath
+		case recordingVolumeName
+		case recordingVolumeUUID
+		case automaticallyMountRecordingVolume
+		case automaticallyUnmountRecordingVolume
 		case automaticallyDeleteOldRecordings
 	}
 
@@ -62,6 +85,22 @@ public struct Configuration: Codable, Equatable, Sendable {
 
 		proPresenter = try container.decodeIfPresent(ProPresenter.self, forKey: .proPresenter) ?? .init()
 		recordingDirectory = try container.decodeIfPresent(URL.self, forKey: .recordingDirectory) ?? Configuration.defaultRecordingDirectoryURL
+		let inferredVolume = RecordingVolumeIdentity.inferred(from: recordingDirectory)
+		recordingVolumeRelativePath = try container.decodeIfPresent(String.self, forKey: .recordingVolumeRelativePath)
+			?? inferredVolume?.relativePath
+		recordingVolumeName = try container.decodeIfPresent(String.self, forKey: .recordingVolumeName)
+			?? inferredVolume?.name
+		recordingVolumeUUID = try container.decodeIfPresent(UUID.self, forKey: .recordingVolumeUUID)
+		automaticallyMountRecordingVolume = try container.decodeIfPresent(
+			Bool.self,
+			forKey: .automaticallyMountRecordingVolume,
+		) ?? recordingDirectory.isMountedBelowVolumesDirectory
+		let decodedAutomaticallyUnmountRecordingVolume = try container.decodeIfPresent(
+			Bool.self,
+			forKey: .automaticallyUnmountRecordingVolume,
+		) ?? false
+		automaticallyUnmountRecordingVolume = automaticallyMountRecordingVolume
+			&& decodedAutomaticallyUnmountRecordingVolume
 		automaticallyDeleteOldRecordings = try container.decodeIfPresent(Bool.self, forKey: .automaticallyDeleteOldRecordings) ?? false
 
 		// Try to decode new unified sources array first
@@ -299,6 +338,11 @@ public struct Configuration: Codable, Equatable, Sendable {
 		try container.encode(sources, forKey: .sources)
 		try container.encode(proPresenter, forKey: .proPresenter)
 		try container.encode(recordingDirectory, forKey: .recordingDirectory)
+		try container.encodeIfPresent(recordingVolumeRelativePath, forKey: .recordingVolumeRelativePath)
+		try container.encodeIfPresent(recordingVolumeName, forKey: .recordingVolumeName)
+		try container.encodeIfPresent(recordingVolumeUUID, forKey: .recordingVolumeUUID)
+		try container.encode(automaticallyMountRecordingVolume, forKey: .automaticallyMountRecordingVolume)
+		try container.encode(automaticallyUnmountRecordingVolume, forKey: .automaticallyUnmountRecordingVolume)
 		try container.encode(automaticallyDeleteOldRecordings, forKey: .automaticallyDeleteOldRecordings)
 		// Note: Legacy keys are NOT encoded - new format only
 	}
