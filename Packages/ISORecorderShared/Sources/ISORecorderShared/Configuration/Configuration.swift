@@ -33,15 +33,18 @@ public struct Configuration: Codable, Equatable, Sendable {
 
 	public static let defaultRecordingDirectoryURL = URL.moviesDirectory.appending(component: "Recordings")
 	public var recordingDirectory: URL
+	public var automaticallyDeleteOldRecordings: Bool
 
 	public init(
 		sources: [Source] = [],
 		proPresenter: ProPresenter = .init(),
 		recordingDirectory: URL = Configuration.defaultRecordingDirectoryURL,
+		automaticallyDeleteOldRecordings: Bool = false,
 	) {
 		self.sources = sources
 		self.proPresenter = proPresenter
 		self.recordingDirectory = recordingDirectory
+		self.automaticallyDeleteOldRecordings = automaticallyDeleteOldRecordings
 	}
 
 	private enum CodingKeys: String, CodingKey {
@@ -51,6 +54,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 		case audioDeviceIDs // Legacy
 		case proPresenter
 		case recordingDirectory
+		case automaticallyDeleteOldRecordings
 	}
 
 	public init(from decoder: any Decoder) throws {
@@ -58,6 +62,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 
 		proPresenter = try container.decodeIfPresent(ProPresenter.self, forKey: .proPresenter) ?? .init()
 		recordingDirectory = try container.decodeIfPresent(URL.self, forKey: .recordingDirectory) ?? Configuration.defaultRecordingDirectoryURL
+		automaticallyDeleteOldRecordings = try container.decodeIfPresent(Bool.self, forKey: .automaticallyDeleteOldRecordings) ?? false
 
 		// Try to decode new unified sources array first
 		if let newSources = try container.decodeIfPresent([Source].self, forKey: .sources) {
@@ -294,6 +299,7 @@ public struct Configuration: Codable, Equatable, Sendable {
 		try container.encode(sources, forKey: .sources)
 		try container.encode(proPresenter, forKey: .proPresenter)
 		try container.encode(recordingDirectory, forKey: .recordingDirectory)
+		try container.encode(automaticallyDeleteOldRecordings, forKey: .automaticallyDeleteOldRecordings)
 		// Note: Legacy keys are NOT encoded - new format only
 	}
 

@@ -1,9 +1,24 @@
+import CustomDump
 import Foundation
 import Testing
 @testable import ISORecorderShared
 
 @Suite("DiskSpace")
 struct DiskSpaceTests {
+	@Test func lowSpaceThresholdIsTenPercentOfSmallVolumes() {
+		expectNoDifference(
+			DiskSpace.lowSpaceThreshold(forTotalCapacity: 8 * 1000 * 1000 * 1000),
+			800 * 1000 * 1000,
+		)
+	}
+
+	@Test func lowSpaceThresholdIsCappedAtFiftyGigabytes() {
+		expectNoDifference(
+			DiskSpace.lowSpaceThreshold(forTotalCapacity: 1 * 1000 * 1000 * 1000 * 1000),
+			50 * 1000 * 1000 * 1000,
+		)
+	}
+
 	@Test func returnsCapacitiesForExistingDirectory() throws {
 		let diskSpace = try DiskSpace.space(for: .temporaryDirectory)
 

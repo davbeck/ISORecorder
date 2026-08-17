@@ -118,7 +118,16 @@ final class RecordingManager: RecordingManagerProtocol {
 	@Dependency(\.continuousClock) private var clock
 
 	@ObservationIgnored
+	@Dependency(\.date) private var date
+
+	@ObservationIgnored
+	@Dependency(\.calendar) private var calendar
+
+	@ObservationIgnored
 	@Dependency(\.recordingDestinationAvailability) private var recordingDestinationAvailability
+
+	@ObservationIgnored
+	@Dependency(\.recordingRetention) private var recordingRetention
 
 	private var isProPresenterActive: Bool? {
 		didSet {
@@ -129,7 +138,17 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 	}
 
-	var isActive = false
+	var isActive = false {
+		didSet {
+			guard isActive != oldValue else { return }
+			if isActive {
+				startRecordingRetentionChecks()
+			} else {
+				stopRecordingRetentionChecks()
+			}
+		}
+	}
+
 	private var isStopping = false
 
 	private(set) var recordingDirectory = Configuration.defaultRecordingDirectoryURL
@@ -157,6 +176,8 @@ final class RecordingManager: RecordingManagerProtocol {
 	@ObservationIgnored
 	private var recordingDirectoryTask: Task<Void, Never>?
 	@ObservationIgnored
+	private var recordingRetentionTask: Task<Void, Never>?
+	@ObservationIgnored
 	private var unavailableSourcesTask: Task<Void, Never>?
 	@ObservationIgnored
 	private var recorderStopTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
@@ -164,10 +185,12 @@ final class RecordingManager: RecordingManagerProtocol {
 	private let recorderCommands = RecorderCommandQueue<StreamSession>()
 
 	static let recordingDirectoryRefreshInterval: Duration = .seconds(5)
+	static let recordingRetentionInterval: Duration = .seconds(5 * 60)
 	static let unavailableSourceRefreshInterval: Duration = .seconds(2)
 
 	deinit {
 		recordingDirectoryTask?.cancel()
+		recordingRetentionTask?.cancel()
 		unavailableSourcesTask?.cancel()
 	}
 
@@ -212,6 +235,41 @@ final class RecordingManager: RecordingManagerProtocol {
 
 		recordingDirectory = newRecordingDirectory
 		isUsingFallbackRecordingDirectory = shouldUseFallback
+	}
+
+	private func startRecordingRetentionChecks() {
+		guard recordingRetentionTask == nil else { return }
+
+		let timer = clock.timer(interval: Self.recordingRetentionInterval)
+		recordingRetentionTask = Task(priority: .utility) { [weak self] in
+			await self?.deleteOldRecordingsIfNeeded()
+
+			for await _ in timer {
+				guard let self, self.isActive else { return }
+				await self.deleteOldRecordingsIfNeeded()
+			}
+		}
+	}
+
+	private func stopRecordingRetentionChecks() {
+		recordingRetentionTask?.cancel()
+		recordingRetentionTask = nil
+	}
+
+	func deleteOldRecordingsIfNeeded() async {
+		guard configuration.automaticallyDeleteOldRecordings else { return }
+
+		do {
+			let deletedDirectories = try await recordingRetention.deleteOldRecordingsIfNeeded(
+				recordingDirectory,
+				date.now,
+				calendar,
+			)
+			guard !deletedDirectories.isEmpty else { return }
+			log.warning("Deleted \(deletedDirectories.count) old recording day folders to free storage")
+		} catch {
+			log.error("Failed to delete old recordings while storage was low", error)
+		}
 	}
 
 	func authorize(_ type: AVMediaType) async {

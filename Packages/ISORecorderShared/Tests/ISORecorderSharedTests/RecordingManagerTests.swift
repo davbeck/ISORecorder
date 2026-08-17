@@ -281,6 +281,92 @@ struct RecordingManagerTests {
 		}
 	}
 
+	@Test
+	func deletesOldRecordingsWhenEnabled() async {
+		let now = Date(timeIntervalSince1970: 1_787_000_000)
+		var calendar = Calendar(identifier: .gregorian)
+		calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+		let calls = LockIsolated<[(URL, Date, Calendar)]>([])
+		$configuration.withLock {
+			$0.automaticallyDeleteOldRecordings = true
+		}
+
+		await withDependencies {
+			$0.date = .constant(now)
+			$0.calendar = calendar
+			$0.recordingRetention = RecordingRetention { directory, now, calendar in
+				calls.withValue { $0.append((directory, now, calendar)) }
+				return []
+			}
+		} operation: {
+			let manager = RecordingManager()
+			manager.updateRecordingDirectory()
+
+			await manager.deleteOldRecordingsIfNeeded()
+
+			expectNoDifference(calls.value.count, 1)
+			expectNoDifference(calls.value.first?.0, configuration.recordingDirectory)
+			expectNoDifference(calls.value.first?.1, now)
+			expectNoDifference(calls.value.first?.2, calendar)
+		}
+	}
+
+	@Test
+	func doesNotDeleteOldRecordingsWhenDisabled() async {
+		let calls = LockIsolated(0)
+		$configuration.withLock {
+			$0.automaticallyDeleteOldRecordings = false
+		}
+
+		await withDependencies {
+			$0.recordingRetention = RecordingRetention { _, _, _ in
+				calls.withValue { $0 += 1 }
+				return []
+			}
+		} operation: {
+			let manager = RecordingManager()
+
+			await manager.deleteOldRecordingsIfNeeded()
+
+			expectNoDifference(calls.value, 0)
+		}
+	}
+
+	@Test
+	func checksRetentionWhenRecordingStartsAndEveryFiveMinutes() async {
+		let clock = TestClock()
+		let priorities = LockIsolated<[TaskPriority]>([])
+		$configuration.withLock {
+			$0.automaticallyDeleteOldRecordings = true
+		}
+
+		await withDependencies {
+			$0.continuousClock = clock
+			$0.date = .constant(Date(timeIntervalSince1970: 1_787_000_000))
+			$0.calendar = Calendar(identifier: .gregorian)
+			$0.recordingRetention = RecordingRetention { _, _, _ in
+				priorities.withValue { $0.append(Task.currentPriority) }
+				return []
+			}
+		} operation: {
+			let manager = RecordingManager()
+			await Task.megaYield()
+			expectNoDifference(priorities.value, [])
+
+			manager.isActive = true
+			await Task.megaYield()
+			expectNoDifference(priorities.value, [.utility])
+
+			await clock.advance(by: RecordingManager.recordingRetentionInterval)
+			expectNoDifference(priorities.value, [.utility, .utility])
+
+			manager.isActive = false
+			await Task.megaYield()
+			await clock.advance(by: RecordingManager.recordingRetentionInterval)
+			expectNoDifference(priorities.value, [.utility, .utility])
+		}
+	}
+
 	// MARK: - trackCapture
 
 	@Test

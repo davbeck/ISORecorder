@@ -1,3 +1,4 @@
+import CustomDump
 import Foundation
 import Testing
 @testable import ISORecorderShared
@@ -38,6 +39,7 @@ struct ConfigurationMigrationTests {
 		#expect(config.proPresenter.host == "127.0.0.1")
 		#expect(config.proPresenter.port == 1025)
 		#expect(config.recordingDirectory == URL(string: "file:///Users/test/Movies/Recordings")!)
+		expectNoDifference(config.automaticallyDeleteOldRecordings, false)
 	}
 
 	@Test func migrationWithAllLegacySourceTypes() throws {

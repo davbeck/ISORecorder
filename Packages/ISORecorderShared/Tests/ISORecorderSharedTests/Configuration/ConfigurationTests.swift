@@ -1,3 +1,4 @@
+import CustomDump
 import Foundation
 import Testing
 @testable import ISORecorderShared
@@ -14,6 +15,7 @@ struct ConfigurationTests {
 		#expect(config.proPresenter.chopOnItem == true)
 		#expect(config.proPresenter.startAndStopOnCapture == false)
 		#expect(config.recordingDirectory == Configuration.defaultRecordingDirectoryURL)
+		expectNoDifference(config.automaticallyDeleteOldRecordings, false)
 	}
 
 	@Test func roundTripEncoding() throws {
@@ -28,6 +30,7 @@ struct ConfigurationTests {
 		config.proPresenter.chopOnItem = false
 		config.proPresenter.startAndStopOnCapture = false
 		config.recordingDirectory = URL(filePath: "/tmp/recordings")
+		config.automaticallyDeleteOldRecordings = true
 
 		let encoder = JSONEncoder()
 		let data = try encoder.encode(config)
@@ -45,6 +48,7 @@ struct ConfigurationTests {
 		#expect(decoded.proPresenter.chopOnItem == false)
 		#expect(decoded.proPresenter.startAndStopOnCapture == false)
 		#expect(decoded.recordingDirectory == URL(filePath: "/tmp/recordings"))
+		expectNoDifference(decoded.automaticallyDeleteOldRecordings, true)
 	}
 
 	@Test func decodingWithMissingOptionalFields() throws {
@@ -68,6 +72,7 @@ struct ConfigurationTests {
 		#expect(config.proPresenter.chopOnItem == true)
 		#expect(config.proPresenter.startAndStopOnCapture == false)
 		#expect(config.recordingDirectory == Configuration.defaultRecordingDirectoryURL)
+		expectNoDifference(config.automaticallyDeleteOldRecordings, false)
 	}
 
 	@Test func decodingEmptyObject() throws {
@@ -79,5 +84,6 @@ struct ConfigurationTests {
 
 		#expect(config.sources.isEmpty)
 		#expect(config.recordingDirectory == Configuration.defaultRecordingDirectoryURL)
+		expectNoDifference(config.automaticallyDeleteOldRecordings, false)
 	}
 }

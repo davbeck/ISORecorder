@@ -69,10 +69,12 @@ public struct AvailableSpaceView: View {
 		}
 
 		// Low space can degrade or shorten a recording, but the source is still recording.
-		if availableSpace < 1 * 1000 * 1000 * 1000 {
+		let lowSpaceThreshold = DiskSpace.lowSpaceThreshold(forTotalCapacity: systemSize)
+		let criticalSpaceThreshold = min(1 * 1000 * 1000 * 1000, lowSpaceThreshold / 5)
+		if availableSpace < criticalSpaceThreshold {
 			return .error("Storage is critically low — \(message)")
 		}
-		if availableSpace < 50 * 1000 * 1000 * 1000 {
+		if availableSpace < lowSpaceThreshold {
 			return .warning("Storage is running low — \(message)")
 		}
 		return .normal(message)
@@ -109,6 +111,11 @@ struct DiskSpace: Equatable {
 	var totalCapacity: Int64?
 	var availableCapacity: Int64?
 
+	static func lowSpaceThreshold(forTotalCapacity totalCapacity: Int64?) -> Int64 {
+		guard let totalCapacity, totalCapacity > 0 else { return 50 * 1000 * 1000 * 1000 }
+		return min(50 * 1000 * 1000 * 1000, totalCapacity / 10)
+	}
+
 	static func space(for url: URL, fileManager: FileManager = .default) throws -> Self {
 		try ensureDestinationDirectoryAvailable(at: url, fileManager: fileManager)
 
@@ -116,7 +123,9 @@ struct DiskSpace: Equatable {
 		// AVAssetWriter already in progress fails when it reaches that space, even
 		// if APFS reclaims it during the failed write, so only report capacity that
 		// is immediately writable.
-		let resourceValues = try? url.resourceValues(forKeys: [
+		var uncachedURL = url
+		uncachedURL.removeAllCachedResourceValues()
+		let resourceValues = try? uncachedURL.resourceValues(forKeys: [
 			.volumeAvailableCapacityKey,
 			.volumeTotalCapacityKey,
 		])
