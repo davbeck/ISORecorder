@@ -23,6 +23,7 @@ public protocol RecordingManagerProtocol: Sendable {
 	var recordingDirectory: URL { get }
 
 	var isUsingFallbackRecordingDirectory: Bool { get }
+	var shouldShowFallbackRecordingDirectoryWarning: Bool { get }
 
 	var sources: [SourceManager] { get }
 
@@ -165,6 +166,12 @@ final class RecordingManager: RecordingManagerProtocol {
 	private(set) var recordingDirectory = Configuration.defaultRecordingDirectoryURL
 
 	private(set) var isUsingFallbackRecordingDirectory = false
+	var shouldShowFallbackRecordingDirectoryWarning: Bool {
+		isUsingFallbackRecordingDirectory
+			&& (isActive
+				|| !configuration.automaticallyMountRecordingVolume
+				|| configuration.recordingVolumeIdentity == nil)
+	}
 
 	var proPresenterClient: ProPresenterClient? {
 		proPresenter.client
@@ -733,6 +740,9 @@ final class RecordingManagerMock: RecordingManagerProtocol {
 	var recordingDirectory = Configuration.defaultRecordingDirectoryURL
 
 	var isUsingFallbackRecordingDirectory = false
+	var shouldShowFallbackRecordingDirectoryWarning: Bool {
+		isUsingFallbackRecordingDirectory
+	}
 
 	private(set) var recorders: [Source.ID: StreamSession] = [:]
 

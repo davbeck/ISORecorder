@@ -78,7 +78,7 @@ public struct ContentView: View {
 					.buttonStyle(.link)
 				}
 
-				if manager.isUsingFallbackRecordingDirectory {
+				if manager.shouldShowFallbackRecordingDirectoryWarning {
 					HStack(spacing: 6) {
 						Image(systemName: "exclamationmark.triangle.fill")
 							.foregroundStyle(Color(nsColor: .systemYellow))

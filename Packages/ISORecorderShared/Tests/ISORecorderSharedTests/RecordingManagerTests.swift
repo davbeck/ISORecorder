@@ -282,6 +282,35 @@ struct RecordingManagerTests {
 	}
 
 	@Test
+	func automaticMountDefersFallbackWarningUntilRecordingStarts() async {
+		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
+		$configuration.withLock {
+			$0.recordingDirectory = preferredDirectory
+			$0.recordingVolumeRelativePath = "ISO"
+			$0.recordingVolumeName = "Recordings"
+			$0.automaticallyMountRecordingVolume = true
+		}
+
+		await withDependencies {
+			$0.recordingDestinationAvailability = RecordingDestinationAvailability { directory in
+				directory == Configuration.defaultRecordingDirectoryURL
+			}
+			$0.recordingVolumeController.mount = { _ in nil }
+		} operation: {
+			let manager = RecordingManager()
+			manager.updateRecordingDirectory()
+
+			expectNoDifference(manager.recordingDirectory, Configuration.defaultRecordingDirectoryURL)
+			expectNoDifference(manager.isUsingFallbackRecordingDirectory, true)
+			expectNoDifference(manager.shouldShowFallbackRecordingDirectoryWarning, false)
+
+			await manager.setActive(true)
+
+			expectNoDifference(manager.shouldShowFallbackRecordingDirectoryWarning, true)
+		}
+	}
+
+	@Test
 	func recordingStartUsesResolvedPathWithoutMounting() async {
 		let preferredDirectory = URL(filePath: "/Volumes/Recordings/ISO")
 		let volumeURL = URL(filePath: "/Volumes/Recordings")
