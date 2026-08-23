@@ -12,20 +12,44 @@ struct FileLogHandlerTests {
 		try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
 	}
 
-	@Test func createsLogFileInLogsDirectory() async throws {
+	@Test func createsHiddenLogFileInRecordingDayDirectory() async throws {
 		let fixedDate = Date(timeIntervalSince1970: 1_700_000_000) // 2023-11-14
 
 		try await withDependencies {
 			$0.date = DateGenerator { fixedDate }
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Test message", level: .info)
 		}
 
-		let logFile = tempDirectory.appending(components: "logs", "2023-11-14.log")
+		let logFile = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
 		#expect(FileManager.default.fileExists(atPath: logFile.path()))
+		#expect(try logFile.resourceValues(forKeys: [.isHiddenKey]).isHidden == true)
+	}
+
+	@Test func switchesToNewRecordingDirectory() async throws {
+		let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+		let firstDirectory = tempDirectory.appending(component: "first")
+		let secondDirectory = tempDirectory.appending(component: "second")
+		let destination = LockIsolated(firstDirectory)
+
+		try await withDependencies {
+			$0.date = DateGenerator { fixedDate }
+			$0.calendar = Calendar(identifier: .gregorian)
+		} operation: {
+			let handler = FileLogHandler(recordingDirectory: { destination.value })
+
+			try await handler.log("First destination", level: .info)
+			destination.setValue(secondDirectory)
+			try await handler.log("Second destination", level: .info)
+		}
+
+		let firstLog = firstDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
+		let secondLog = secondDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
+		#expect(try String(contentsOf: firstLog, encoding: .utf8).contains("First destination"))
+		#expect(try String(contentsOf: secondLog, encoding: .utf8).contains("Second destination"))
 	}
 
 	@Test func writesLogEntryWithCorrectFormat() async throws {
@@ -35,12 +59,12 @@ struct FileLogHandlerTests {
 			$0.date = DateGenerator { fixedDate }
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Test message", level: .info)
 		}
 
-		let logFile = tempDirectory.appending(components: "logs", "2023-11-14.log")
+		let logFile = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
 		let content = try String(contentsOf: logFile, encoding: .utf8)
 
 		#expect(content.contains("info: Test message"))
@@ -54,14 +78,14 @@ struct FileLogHandlerTests {
 			$0.date = DateGenerator { fixedDate }
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("First message", level: .info)
 			try await handler.log("Second message", level: .warning)
 			try await handler.log("Third message", level: .error)
 		}
 
-		let logFile = tempDirectory.appending(components: "logs", "2023-11-14.log")
+		let logFile = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
 		let content = try String(contentsOf: logFile, encoding: .utf8)
 		let lines = content.components(separatedBy: "\n").filter { !$0.isEmpty }
 
@@ -78,7 +102,7 @@ struct FileLogHandlerTests {
 			$0.date = DateGenerator { fixedDate }
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Debug msg", level: .debug)
 			try await handler.log("Info msg", level: .info)
@@ -86,7 +110,7 @@ struct FileLogHandlerTests {
 			try await handler.log("Error msg", level: .error)
 		}
 
-		let logFile = tempDirectory.appending(components: "logs", "2023-11-14.log")
+		let logFile = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
 		let content = try String(contentsOf: logFile, encoding: .utf8)
 
 		#expect(content.contains("debug: Debug msg"))
@@ -103,7 +127,7 @@ struct FileLogHandlerTests {
 			$0.date = DateGenerator { currentDate.value }
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Day one message", level: .info)
 
@@ -112,8 +136,8 @@ struct FileLogHandlerTests {
 			try await handler.log("Day two message", level: .info)
 		}
 
-		let day1File = tempDirectory.appending(components: "logs", "2023-11-14.log")
-		let day2File = tempDirectory.appending(components: "logs", "2023-11-15.log")
+		let day1File = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
+		let day2File = tempDirectory.appending(components: "2023-11-15", ".ISORecorder.log")
 
 		#expect(FileManager.default.fileExists(atPath: day1File.path()))
 		#expect(FileManager.default.fileExists(atPath: day2File.path()))
@@ -140,7 +164,7 @@ struct FileLogHandlerTests {
 			}
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Message 1", level: .info)
 			try await handler.log("Message 2", level: .info)
@@ -148,30 +172,30 @@ struct FileLogHandlerTests {
 		}
 
 		// All messages should be in the same file
-		let logFile = tempDirectory.appending(components: "logs", "2023-11-14.log")
+		let logFile = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
 		let content = try String(contentsOf: logFile, encoding: .utf8)
 		let lines = content.components(separatedBy: "\n").filter { !$0.isEmpty }
 
 		#expect(lines.count == 3)
 	}
 
-	@Test func createsLogsDirectoryIfNeeded() async throws {
+	@Test func createsRecordingDayDirectoryIfNeeded() async throws {
 		let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
-		let logsDir = tempDirectory.appending(component: "logs")
+		let recordingDayDirectory = tempDirectory.appending(component: "2023-11-14")
 
-		// Verify logs directory doesn't exist yet
-		#expect(!FileManager.default.fileExists(atPath: logsDir.path()))
+		// Verify the recording day directory doesn't exist yet
+		#expect(!FileManager.default.fileExists(atPath: recordingDayDirectory.path()))
 
 		try await withDependencies {
 			$0.date = DateGenerator { fixedDate }
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Test message", level: .info)
 		}
 
-		#expect(FileManager.default.fileExists(atPath: logsDir.path()))
+		#expect(FileManager.default.fileExists(atPath: recordingDayDirectory.path()))
 	}
 
 	@Test func handlesSpecialCharactersInMessage() async throws {
@@ -181,12 +205,12 @@ struct FileLogHandlerTests {
 			$0.date = DateGenerator { fixedDate }
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Message with émojis 🎉 and spëcial çharacters", level: .info)
 		}
 
-		let logFile = tempDirectory.appending(components: "logs", "2023-11-14.log")
+		let logFile = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
 		let content = try String(contentsOf: logFile, encoding: .utf8)
 
 		#expect(content.contains("émojis 🎉"))
@@ -200,13 +224,13 @@ struct FileLogHandlerTests {
 			$0.date = DateGenerator { fixedDate }
 			$0.calendar = Calendar(identifier: .gregorian)
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Line one\nLine two", level: .info)
 			try await handler.log("Next entry", level: .info)
 		}
 
-		let logFile = tempDirectory.appending(components: "logs", "2023-11-14.log")
+		let logFile = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
 		let content = try String(contentsOf: logFile, encoding: .utf8)
 
 		#expect(content.contains("Line one\nLine two"))
@@ -228,7 +252,7 @@ struct FileLogHandlerTests {
 			$0.date = DateGenerator { currentDate.value }
 			$0.calendar = calendar
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			// Log before midnight EST - should use Nov 14 filename
 			try await handler.log("Before midnight EST", level: .info)
@@ -239,8 +263,8 @@ struct FileLogHandlerTests {
 		}
 
 		// Files should be named according to EST dates, not UTC
-		let nov14File = tempDirectory.appending(components: "logs", "2023-11-14.log")
-		let nov15File = tempDirectory.appending(components: "logs", "2023-11-15.log")
+		let nov14File = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
+		let nov15File = tempDirectory.appending(components: "2023-11-15", ".ISORecorder.log")
 
 		#expect(FileManager.default.fileExists(atPath: nov14File.path()))
 		#expect(FileManager.default.fileExists(atPath: nov15File.path()))
@@ -264,14 +288,14 @@ struct FileLogHandlerTests {
 			$0.date = DateGenerator { fixedDate }
 			$0.calendar = calendar
 		} operation: {
-			let handler = FileLogHandler(configDirectory: tempDirectory)
+			let handler = FileLogHandler(recordingDirectory: { tempDirectory })
 
 			try await handler.log("Test message", level: .info)
 		}
 
 		// File should be named for Nov 14 (EST), not Nov 15 (UTC)
-		let nov14File = tempDirectory.appending(components: "logs", "2023-11-14.log")
-		let nov15File = tempDirectory.appending(components: "logs", "2023-11-15.log")
+		let nov14File = tempDirectory.appending(components: "2023-11-14", ".ISORecorder.log")
+		let nov15File = tempDirectory.appending(components: "2023-11-15", ".ISORecorder.log")
 
 		#expect(FileManager.default.fileExists(atPath: nov14File.path()))
 		#expect(!FileManager.default.fileExists(atPath: nov15File.path()))

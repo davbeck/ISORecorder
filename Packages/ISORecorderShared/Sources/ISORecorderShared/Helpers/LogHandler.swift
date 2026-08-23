@@ -3,12 +3,19 @@ import Foundation
 import OSLog
 import Sentry
 
+private let isRunningTests = ProcessInfo.processInfo.processName == "xctest"
+
 struct LogHandler {
 	let logger = Logger(subsystem: Bundle.main.bundleIdentifier!, category: "app")
 	let fileLogHandler: FileLogHandler?
+	private let fileLogDestination: FileLogDestination?
 
-	init(fileLogHandler: FileLogHandler? = FileLogHandler()) {
+	init(
+		fileLogHandler: FileLogHandler? = nil,
+		fileLogDestination: FileLogDestination? = nil,
+	) {
 		self.fileLogHandler = fileLogHandler
+		self.fileLogDestination = fileLogDestination
 	}
 
 	enum Level: String {
@@ -32,6 +39,8 @@ struct LogHandler {
 	}
 
 	private func sentry(_ message: String, level: Level) {
+		guard !isRunningTests else { return }
+
 		let crumb = Breadcrumb()
 		switch level {
 		case .debug:
@@ -49,7 +58,11 @@ struct LogHandler {
 
 	private func file(_ message: String, level: Level) {
 		Task {
-			try? await fileLogHandler?.log(message, level: level)
+			do {
+				try await fileLogHandler?.log(message, level: level)
+			} catch {
+				logger.error("Failed to write file log: \(error, privacy: .public)")
+			}
 		}
 	}
 
@@ -59,6 +72,10 @@ struct LogHandler {
 		sentry(message, level: level)
 
 		file(message, level: level)
+	}
+
+	func setRecordingDirectory(_ recordingDirectory: URL) {
+		fileLogDestination?.recordingDirectory.setValue(recordingDirectory)
 	}
 
 	func debug(_ message: String) {
@@ -93,6 +110,7 @@ struct LogHandler {
 
 		oslog(content, level: .error)
 		file(content, level: .error)
+		guard !isRunningTests else { return }
 
 		SentrySDK.capture(error: error) { scope in
 			if let message {
@@ -104,49 +122,60 @@ struct LogHandler {
 	}
 }
 
+final class FileLogDestination: Sendable {
+	let recordingDirectory: LockIsolated<URL>
+
+	init(recordingDirectory: URL) {
+		self.recordingDirectory = LockIsolated(recordingDirectory)
+	}
+}
+
 actor FileLogHandler {
-	let configDirectory: URL
+	private let recordingDirectory: @Sendable () -> URL
 	private let date: DateGenerator
 	private let calendar: Calendar
 
 	private var current: (
 		fileHandle: FileHandle,
+		url: URL,
 		nextFileStartsAt: Date,
 	)?
 
 	init(
-		configDirectory: URL = URL.configDirectory,
+		recordingDirectory: @escaping @Sendable () -> URL,
 		date: DateGenerator? = nil,
 		calendar: Calendar? = nil,
 	) {
 		@Dependency(\.date) var dependencyDate
 		@Dependency(\.calendar) var dependencyCalendar
 
-		self.configDirectory = configDirectory
+		self.recordingDirectory = recordingDirectory
 		self.date = date ?? dependencyDate
 		self.calendar = calendar ?? dependencyCalendar
 	}
 
 	func log(_ message: String, level: LogHandler.Level) throws {
+		let now = date.now
+		let style = Date.ISO8601FormatStyle(timeZone: calendar.timeZone)
+			.year().month().day()
+		let logURL = recordingDirectory()
+			.appending(component: now.formatted(style))
+			.appending(component: ".ISORecorder.log")
+
 		let fileHandle: FileHandle
-		if let current, current.nextFileStartsAt > date.now {
+		if let current, current.url == logURL, current.nextFileStartsAt > now {
 			fileHandle = current.fileHandle
 		} else {
-			let now = date.now
-
-			let style = Date.ISO8601FormatStyle(timeZone: calendar.timeZone)
-				.year().month().day()
-			let logURL = configDirectory
-				.appending(components: "logs", now.formatted(style))
-				.appendingPathExtension("log")
-
-			try? FileManager.default.createDirectory(
+			try? current?.fileHandle.close()
+			try FileManager.default.createDirectory(
 				at: logURL.deletingLastPathComponent(),
 				withIntermediateDirectories: true,
 			)
 
 			if !FileManager.default.fileExists(atPath: logURL.path()) {
-				FileManager.default.createFile(atPath: logURL.path(), contents: nil)
+				guard FileManager.default.createFile(atPath: logURL.path(), contents: nil) else {
+					throw CocoaError(.fileWriteUnknown)
+				}
 			}
 
 			fileHandle = try FileHandle(forWritingTo: logURL)
@@ -155,16 +184,30 @@ actor FileLogHandler {
 			let tomorrow = calendar.date(byAdding: .init(day: 1), to: now) ?? (now + 24 * 60 * 60)
 			let nextStart = calendar.startOfDay(for: tomorrow)
 
-			self.current = (fileHandle, nextStart)
+			self.current = (fileHandle, logURL, nextStart)
 		}
 
-		let entry = "\(date.now.formatted(.iso8601)) \(level.rawValue): \(message)\n"
+		let entry = "\(now.formatted(.iso8601)) \(level.rawValue): \(message)\n"
 
 		try fileHandle.write(contentsOf: Data(entry.utf8))
 	}
 }
 
-let log = LogHandler(fileLogHandler: FileLogHandler(
-	date: DateGenerator { Date() },
-	calendar: .autoupdatingCurrent,
-))
+private let fileLogDestination = FileLogDestination(
+	recordingDirectory: Configuration.defaultRecordingDirectoryURL,
+)
+
+private let liveFileLogHandler: FileLogHandler? = if isRunningTests {
+	nil
+} else {
+	FileLogHandler(
+		recordingDirectory: { fileLogDestination.recordingDirectory.value },
+		date: DateGenerator { Date() },
+		calendar: .autoupdatingCurrent,
+	)
+}
+
+let log = LogHandler(
+	fileLogHandler: liveFileLogHandler,
+	fileLogDestination: fileLogDestination,
+)

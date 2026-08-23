@@ -284,6 +284,7 @@ public actor StreamSession {
 			await task.value
 			await start()
 		case .stopped:
+			log.info("Stream session starting (source: \(connectionID), output mode: \(recordingOutputMode), directory: \(recordingDirectory.path(percentEncoded: false))")
 			let healthTimer = clock.timer(interval: Self.sourceHealthCheckInterval)
 			healthTask = Task { [weak self] in
 				for await _ in healthTimer {
@@ -337,6 +338,7 @@ public actor StreamSession {
 		isDrainingForStop = false
 		reachedStopBoundary = false
 		lifecycle = .stopped
+		log.info("Stream session stopped (source: \(connectionID), finalization failures: \(info.finalizationFailureCount), interrupted: \(info.wasInterrupted))")
 	}
 
 	private func drainFrameQueueBeforeStop() async -> Bool {
@@ -396,6 +398,7 @@ public actor StreamSession {
 
 		if didChange {
 			publishInfo()
+			log.warning("Source health check failed (source: \(connectionID), audio: \(info.audioState), video: \(info.videoState))")
 		}
 	}
 
@@ -613,8 +616,9 @@ public actor StreamSession {
 		let task = Task {
 			do {
 				try await writerSession.finish(at: endTime)
+				log.info("Finalized recording: \(writerSession.outputURL.path(percentEncoded: false))")
 			} catch {
-				log.error("Failed to finalize recording", error)
+				log.error("Failed to finalize recording at \(writerSession.outputURL.path(percentEncoded: false))", error)
 				self.didFailFinalizing(writerSession)
 			}
 			self.writerFinalizationDidComplete(id: id)

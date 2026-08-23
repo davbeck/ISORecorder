@@ -174,6 +174,7 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	func start() async {
 		self.trackRecordingDirectory()
+		log.info("App recording services starting (recording directory: \(recordingDirectory.path(percentEncoded: false)), sources: \(configuration.sources.count))")
 
 		await authorize(.audio)
 		await authorize(.video)
@@ -235,6 +236,8 @@ final class RecordingManager: RecordingManagerProtocol {
 	}
 
 	func updateRecordingDirectory() {
+		let previousRecordingDirectory = recordingDirectory
+		let wasUsingFallbackRecordingDirectory = isUsingFallbackRecordingDirectory
 		let preferredDirectory = configuration.recordingDirectory
 		let resolvedDirectory: URL
 		if
@@ -256,12 +259,20 @@ final class RecordingManager: RecordingManagerProtocol {
 			updateRecordingVolumeInformation(from: resolvedDirectory)
 		}
 
-		guard newRecordingDirectory != recordingDirectory
-			|| shouldUseFallback != isUsingFallbackRecordingDirectory
-		else { return }
-
 		recordingDirectory = newRecordingDirectory
 		isUsingFallbackRecordingDirectory = shouldUseFallback
+		log.setRecordingDirectory(newRecordingDirectory)
+
+		guard newRecordingDirectory != previousRecordingDirectory
+			|| shouldUseFallback != wasUsingFallbackRecordingDirectory
+		else { return }
+
+		let path = newRecordingDirectory.path(percentEncoded: false)
+		if shouldUseFallback {
+			log.warning("Recording destination unavailable; using fallback directory: \(path)")
+		} else {
+			log.info("Recording directory changed to: \(path)")
+		}
 	}
 
 	private func updateRecordingVolumeInformation(from directory: URL) {
@@ -319,13 +330,21 @@ final class RecordingManager: RecordingManagerProtocol {
 		let status = AVCaptureDevice.authorizationStatus(for: type)
 
 		if status == .notDetermined {
-			await AVCaptureDevice.requestAccess(for: type)
+			let granted = await AVCaptureDevice.requestAccess(for: type)
+			log.info("Requested \(type.rawValue) capture permission (granted: \(granted))")
+		} else if status == .denied || status == .restricted {
+			log.warning("\(type.rawValue) capture permission unavailable (status: \(status.rawValue))")
+		} else {
+			log.info("\(type.rawValue) capture permission ready")
 		}
 	}
 
 	func setActive(_ active: Bool) async {
 		guard !isShuttingDown || !active else { return }
 
+		if desiredIsActive != active {
+			log.info("Recording \(active ? "start" : "stop") requested")
+		}
 		desiredIsActive = active
 		if recordingTransitionTask == nil {
 			recordingTransitionTask = Task { [weak self] in
@@ -360,12 +379,14 @@ final class RecordingManager: RecordingManagerProtocol {
 		if let information = recordingVolumeController.information(recordingDirectory), information.isExternal {
 			activeRecordingVolumeURL = information.mountedVolumeURL
 		}
+		log.info("Starting recording (directory: \(recordingDirectory.path(percentEncoded: false)), sources: \(sources.count))")
 		isActive = true
 		let recorderStartTasks = reconcileCapture()
 		for task in recorderStartTasks {
 			await task.value
 		}
 		isStartingRecording = false
+		log.info("Recording started (recorders: \(recorders.count))")
 	}
 
 	private func prepareRecordingDirectory() async {
@@ -377,16 +398,24 @@ final class RecordingManager: RecordingManagerProtocol {
 		else { return }
 
 		do {
-			guard let volumeURL = try await recordingVolumeController.mount(identity) else { return }
+			log.info("Attempting to mount recording volume: \(identity.name)")
+			guard let volumeURL = try await recordingVolumeController.mount(identity) else {
+				log.warning("Recording volume was not found: \(identity.name)")
+				return
+			}
 			activeRecordingVolumeURL = volumeURL
 			let mountedDirectory = identity.destinationURL(mountedAt: volumeURL)
-			guard recordingDestinationAvailability.ensureAvailable(mountedDirectory) else { return }
+			guard recordingDestinationAvailability.ensureAvailable(mountedDirectory) else {
+				log.warning("Mounted recording directory is unavailable: \(mountedDirectory.path(percentEncoded: false))")
+				return
+			}
 
 			resolvedRecordingDirectory = (
 				configured: configuration.recordingDirectory,
 				resolved: mountedDirectory,
 			)
 			updateRecordingDirectory()
+			log.info("Mounted recording volume at: \(volumeURL.path(percentEncoded: false))")
 		} catch {
 			log.error("Failed to mount the recording volume", error)
 		}
@@ -394,11 +423,13 @@ final class RecordingManager: RecordingManagerProtocol {
 
 	private func stopRecording() async {
 		isStoppingRecording = true
+		log.info("Stopping recording (recorders: \(recorders.count))")
 		isActive = false
 		reconcileCapture()
 		await waitForRecorderStops()
 		await unmountActiveRecordingVolumeIfNeeded()
 		isStoppingRecording = false
+		log.info("Recording stopped")
 	}
 
 	private func unmountActiveRecordingVolumeIfNeeded() async {
@@ -409,9 +440,11 @@ final class RecordingManager: RecordingManagerProtocol {
 			let activeRecordingVolumeURL
 		{
 			do {
+				log.info("Unmounting recording volume: \(activeRecordingVolumeURL.path(percentEncoded: false))")
 				try await recordingVolumeController.unmount(activeRecordingVolumeURL)
 				resolvedRecordingDirectory = nil
 				updateRecordingDirectory()
+				log.info("Recording volume unmounted")
 			} catch {
 				log.error("Failed to unmount the recording volume", error)
 			}
@@ -426,6 +459,7 @@ final class RecordingManager: RecordingManagerProtocol {
 		}
 
 		isShuttingDown = true
+		log.info("App recording services stopping")
 		await setActive(false)
 		recordingDirectoryTask?.cancel()
 		recordingDirectoryTask = nil
@@ -433,6 +467,7 @@ final class RecordingManager: RecordingManagerProtocol {
 		unavailableSourcesTask = nil
 
 		await waitForRecorderStops()
+		log.info("App recording services stopped")
 	}
 
 	func trackIsActive() {
