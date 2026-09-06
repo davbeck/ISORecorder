@@ -33,20 +33,22 @@ public struct ContentView: View {
 	}
 
 	@ViewBuilder
-	fileprivate func topBar() -> some View {
+	func topBar() -> some View {
 		HStack(spacing: 0) {
 			Button {
 				Task { await recordingButtonTapped() }
 			} label: {
-				if manager.isStartingRecording || manager.isStoppingRecording {
-					ProgressView()
-						.controlSize(.small)
-						.padding(.horizontal)
-				} else {
+				ZStack {
 					Image(systemSymbol: .recordCircle)
 						.foregroundStyle(manager.isActive ? Color.red : Color.primary)
-						.padding(.horizontal)
+						.opacity(manager.isStartingRecording || manager.isStoppingRecording ? 0 : 1)
+
+					if manager.isStartingRecording || manager.isStoppingRecording {
+						ProgressView()
+							.controlSize(.small)
+					}
 				}
+				.padding(.horizontal)
 			}
 			.buttonStyle(.interface)
 			.font(.largeTitle)
