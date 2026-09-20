@@ -1,11 +1,11 @@
 import AVFoundation
 import CoreMedia
+import Observation
 import SwiftUI
 
 @MainActor
 protocol AVSampleBufferPreviewRendering: AnyObject {
 	var error: (any Error)? { get }
-	var isReadyForMoreMediaData: Bool { get }
 	var requiresFlushToResumeDecoding: Bool { get }
 
 	func enqueue(_ sampleBuffer: CMSampleBuffer)
@@ -14,44 +14,68 @@ protocol AVSampleBufferPreviewRendering: AnyObject {
 
 extension AVSampleBufferVideoRenderer: AVSampleBufferPreviewRendering {}
 
-struct AVSampleBufferView: CALayerRepresentable {
+struct AVSampleBufferView: View {
 	var frameSource: any FrameSource
 	@Binding var resolution: CGSize?
 
 	var videoGravity: AVLayerVideoGravity = .resizeAspect
 
-	func makeCALayer(context: Context) -> AVSampleBufferDisplayLayer {
-		AVSampleBufferDisplayLayer()
-	}
+	@State private var model = Model()
 
-	func updateCALayer(_ layer: CALayerType, context: Context) {
-		layer.videoGravity = self.videoGravity
-
-		// Drive frame enqueuing via the coordinator
-		context.coordinator.update(
-			layer: layer,
-			frameSource: frameSource,
+	var body: some View {
+		AVSampleBufferLayer(
+			sourceID: frameSource.id,
+			latestFrame: model.latestFrame,
 			resolution: $resolution,
+			videoGravity: videoGravity,
 		)
+		.task(id: frameSource.id) {
+			await receiveFrames()
+		}
 	}
 
-	static func dismantleCALayer(_ layer: CALayerType, coordinator: Coordinator) {
-		coordinator.dismantle(layer: layer)
+	private func receiveFrames() async {
+		let sourceID = frameSource.id
+		model.reset()
+
+		let frames = await frameSource.frames(bufferingPolicy: .lowLatency)
+		for await delivery in frames {
+			guard !Task.isCancelled else { return }
+			model.receive(delivery, from: sourceID)
+		}
 	}
 
-	func makeCoordinator() -> Coordinator {
-		Coordinator(resolution: $resolution)
+	struct LatestFrame {
+		var sourceID: ConnectionID
+		var sequence: UInt64
+		var frame: any VideoFrame
+	}
+
+	@MainActor
+	@Observable
+	final class Model {
+		var latestFrame: LatestFrame?
+
+		func receive(_ delivery: FrameDelivery, from sourceID: ConnectionID) {
+			guard case let .video(frame) = delivery.frame else { return }
+			latestFrame = LatestFrame(
+				sourceID: sourceID,
+				sequence: delivery.sequence,
+				frame: frame,
+			)
+		}
+
+		func reset() {
+			latestFrame = nil
+		}
 	}
 
 	@MainActor
 	final class Coordinator {
 		var layer: AVSampleBufferDisplayLayer?
-		var frameSource: (any FrameSource)?
-		var controlTimebase: CMTimebase?
+		var sourceID: ConnectionID?
+		var displayedFrameSequence: UInt64?
 		var resolution: Binding<CGSize?>
-
-		var framesTask: Task<Void, Never>?
-		var isTimebaseSynchronized: Bool = false
 
 		init(resolution: Binding<CGSize?>) {
 			self.resolution = resolution
@@ -59,104 +83,59 @@ struct AVSampleBufferView: CALayerRepresentable {
 
 		func update(
 			layer: AVSampleBufferDisplayLayer,
-			frameSource: any FrameSource,
+			sourceID: ConnectionID,
+			latestFrame: LatestFrame?,
 			resolution: Binding<CGSize?>,
 		) {
 			self.resolution = resolution
 
-			guard layer != self.layer || frameSource.id != self.frameSource?.id else {
-				return
-			}
+			if layer !== self.layer || sourceID != self.sourceID {
+				if let previousLayer = self.layer, previousLayer !== layer {
+					self.reset(layer: previousLayer)
+				}
 
-			self.framesTask?.cancel()
-			self.framesTask = nil
+				self.layer = layer
+				self.sourceID = sourceID
+				self.displayedFrameSequence = nil
+				layer.sampleBufferRenderer.flush(removingDisplayedImage: true)
 
-			if let previousLayer = self.layer, previousLayer !== layer {
-				self.reset(layer: previousLayer)
-			}
-
-			self.layer = layer
-			self.frameSource = frameSource
-			self.isTimebaseSynchronized = false
-
-			// Reset the display layer when switching sources/layers
-			layer.sampleBufferRenderer.flush(removingDisplayedImage: true)
-
-			// Log any existing errors
-			if let error = layer.sampleBufferRenderer.error {
-				log.error("AVSampleBufferDisplayLayer error", error)
-			}
-
-			// Create a control timebase for the layer
-			if self.controlTimebase == nil {
-				var timebase: CMTimebase?
-				let status = CMTimebaseCreateWithSourceClock(
-					allocator: kCFAllocatorDefault,
-					sourceClock: CMClockGetHostTimeClock(),
-					timebaseOut: &timebase,
-				)
-
-				if status == noErr {
-					self.controlTimebase = timebase
-				} else {
-					log.error("Failed to create control timebase with status: \(status)")
+				if let error = layer.sampleBufferRenderer.error {
+					log.error("AVSampleBufferDisplayLayer error", error)
 				}
 			}
 
-			// Set the timebase on the layer, but don't start it yet
-			// We'll synchronize it with the first frame's PTS
-			if let timebase = self.controlTimebase {
-				layer.controlTimebase = timebase
-			}
-
-			self.framesTask = Task { [weak self, weak layer] in
-				let frames = await frameSource.frames(bufferingPolicy: .lowLatency)
-				for await delivery in frames {
-					guard !Task.isCancelled, let self, let layer else {
-						break
-					}
-
-					switch delivery.frame {
-					case .audio, .boundary:
-						continue
-					case let .video(frame):
-						self.display(
-							frame,
-							renderer: layer.sampleBufferRenderer,
-						)
-					}
-				}
-			}
+			guard let latestFrame, latestFrame.sourceID == sourceID else { return }
+			self.display(latestFrame, renderer: layer.sampleBufferRenderer)
 		}
 
 		@discardableResult
 		func display(
-			_ frame: any VideoFrame,
+			_ latestFrame: LatestFrame,
 			renderer: any AVSampleBufferPreviewRendering,
 		) -> Bool {
 			if renderer.requiresFlushToResumeDecoding {
 				renderer.flush()
-				self.isTimebaseSynchronized = false
+				self.displayedFrameSequence = nil
 			}
 
-			guard renderer.isReadyForMoreMediaData else {
+			if let displayedFrameSequence,
+			   latestFrame.sequence <= displayedFrameSequence
+			{
 				return false
 			}
-			guard let sampleBuffer = frame.sampleBuffer else {
+
+			guard let sourceSampleBuffer = latestFrame.frame.sampleBuffer,
+			      let displaySampleBuffer = makeImmediateDisplayCopy(of: sourceSampleBuffer)
+			else {
 				return false
 			}
 
-			if self.resolution.wrappedValue != frame.resolution {
-				self.resolution.wrappedValue = frame.resolution
+			if self.resolution.wrappedValue != latestFrame.frame.resolution {
+				self.resolution.wrappedValue = latestFrame.frame.resolution
 			}
 
-			if !self.isTimebaseSynchronized, let timebase = self.controlTimebase {
-				CMTimebaseSetTime(timebase, time: frame.presentationTime)
-				CMTimebaseSetRate(timebase, rate: 1.0)
-				self.isTimebaseSynchronized = true
-			}
-
-			renderer.enqueue(sampleBuffer)
+			renderer.enqueue(displaySampleBuffer)
+			self.displayedFrameSequence = latestFrame.sequence
 
 			if let error = renderer.error {
 				log.error("AVSampleBufferDisplayLayer enqueue error", error)
@@ -166,21 +145,75 @@ struct AVSampleBufferView: CALayerRepresentable {
 		}
 
 		func dismantle(layer: AVSampleBufferDisplayLayer) {
-			self.framesTask?.cancel()
-			self.framesTask = nil
-			self.frameSource = nil
-			self.isTimebaseSynchronized = false
 			self.reset(layer: layer)
 			self.layer = nil
-			self.controlTimebase = nil
+			self.sourceID = nil
+			self.displayedFrameSequence = nil
 		}
 
 		private func reset(layer: AVSampleBufferDisplayLayer) {
-			if let timebase = layer.controlTimebase {
-				CMTimebaseSetRate(timebase, rate: 0)
-			}
-			layer.controlTimebase = nil
 			layer.sampleBufferRenderer.flush(removingDisplayedImage: true)
 		}
 	}
+}
+
+private struct AVSampleBufferLayer: CALayerRepresentable {
+	var sourceID: ConnectionID
+	var latestFrame: AVSampleBufferView.LatestFrame?
+	@Binding var resolution: CGSize?
+	var videoGravity: AVLayerVideoGravity
+
+	func makeCALayer(context: Context) -> AVSampleBufferDisplayLayer {
+		AVSampleBufferDisplayLayer()
+	}
+
+	func updateCALayer(_ layer: CALayerType, context: Context) {
+		layer.videoGravity = videoGravity
+		context.coordinator.update(
+			layer: layer,
+			sourceID: sourceID,
+			latestFrame: latestFrame,
+			resolution: $resolution,
+		)
+	}
+
+	static func dismantleCALayer(_ layer: CALayerType, coordinator: Coordinator) {
+		coordinator.dismantle(layer: layer)
+	}
+
+	func makeCoordinator() -> AVSampleBufferView.Coordinator {
+		AVSampleBufferView.Coordinator(resolution: $resolution)
+	}
+}
+
+private func makeImmediateDisplayCopy(of source: CMSampleBuffer) -> CMSampleBuffer? {
+	var copy: CMSampleBuffer?
+	let status = CMSampleBufferCreateCopy(
+		allocator: kCFAllocatorDefault,
+		sampleBuffer: source,
+		sampleBufferOut: &copy,
+	)
+	guard status == noErr, let copy else {
+		log.error("Failed to copy video sample buffer for preview with status: \(status)")
+		return nil
+	}
+
+	guard let attachments = CMSampleBufferGetSampleAttachmentsArray(
+		copy,
+		createIfNecessary: true,
+	), CFArrayGetCount(attachments) > 0 else {
+		log.error("Failed to create video sample attachments for preview")
+		return nil
+	}
+
+	let attachment = unsafeBitCast(
+		CFArrayGetValueAtIndex(attachments, 0),
+		to: CFMutableDictionary.self,
+	)
+	CFDictionarySetValue(
+		attachment,
+		Unmanaged.passUnretained(kCMSampleAttachmentKey_DisplayImmediately).toOpaque(),
+		Unmanaged.passUnretained(kCFBooleanTrue).toOpaque(),
+	)
+	return copy
 }
