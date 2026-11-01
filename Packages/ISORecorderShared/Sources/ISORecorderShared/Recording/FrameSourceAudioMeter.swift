@@ -286,7 +286,7 @@ extension FrameSourceAudioMeter {
 		meter._channelLevelsDB = Array(repeating: [], count: channels)
 		meter.lastUpdateTime = meter.date.now
 
-		Task { [weak meter] in
+		_ = Task { [weak meter] in
 			var baseDB: Float = -45
 
 			while let meter {

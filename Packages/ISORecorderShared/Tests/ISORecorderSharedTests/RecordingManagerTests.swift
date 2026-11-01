@@ -11,6 +11,7 @@ import Testing
 @Suite(
 	"RecordingManager",
 	.dependency(\.continuousClock, TestClock()),
+	.dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
 )
 struct RecordingManagerTests {
 	@Shared(.configuration) var configuration

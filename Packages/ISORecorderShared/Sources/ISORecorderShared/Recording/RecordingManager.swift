@@ -572,6 +572,7 @@ final class RecordingManager: RecordingManagerProtocol {
 	private func reconcileCapture() -> [Task<Void, Never>] {
 		guard !isShuttingDown || !isActive else { return [] }
 		var recorderStartTasks: [Task<Void, Never>] = []
+		let instant = isActive || !recorders.isEmpty ? RecordingInstant.now(date: date.now) : nil
 
 		if isActive {
 			let sources = sources
@@ -586,7 +587,7 @@ final class RecordingManager: RecordingManagerProtocol {
 						&& $0.frameSource != nil
 				}) {
 					recorders.removeValue(forKey: sourceID)
-					beginStopping(recorder)
+					beginStopping(recorder, at: instant)
 				}
 			}
 
@@ -609,6 +610,7 @@ final class RecordingManager: RecordingManagerProtocol {
 							recordingOutputMode: source.recordingOutputMode,
 							recordingDirectory: recordingDirectory,
 							activeItemID: activeItemID,
+							at: instant,
 						)
 					}
 				} else {
@@ -626,7 +628,7 @@ final class RecordingManager: RecordingManagerProtocol {
 
 					if let task = recorderCommands.enqueue(
 						for: recorder,
-						operation: { recorder in await recorder.start() },
+						operation: { recorder in await recorder.start(at: instant) },
 					) {
 						recorderStartTasks.append(task)
 					}
@@ -635,7 +637,7 @@ final class RecordingManager: RecordingManagerProtocol {
 		} else {
 			// stop all recorders
 			for (_, recorder) in recorders {
-				beginStopping(recorder)
+				beginStopping(recorder, at: instant)
 			}
 			recorders.removeAll()
 		}
@@ -643,12 +645,12 @@ final class RecordingManager: RecordingManagerProtocol {
 		return recorderStartTasks
 	}
 
-	private func beginStopping(_ recorder: StreamSession) {
+	private func beginStopping(_ recorder: StreamSession, at instant: RecordingInstant?) {
 		let id = ObjectIdentifier(recorder)
 		guard recorderStopTasks[id] == nil else { return }
 
 		let stopTask = recorderCommands.finish(recorder) { recorder in
-			await recorder.stop()
+			await recorder.stop(at: instant)
 		}
 		recorderStopTasks[id] = Task {
 			await stopTask.value
@@ -701,9 +703,10 @@ final class RecordingManager: RecordingManagerProtocol {
 	}
 
 	func chop() {
+		let instant = RecordingInstant.now(date: date.now)
 		for (_, recorder) in recorders {
 			recorderCommands.enqueue(for: recorder) { recorder in
-				await recorder.chop()
+				await recorder.chop(at: instant)
 			}
 		}
 	}
