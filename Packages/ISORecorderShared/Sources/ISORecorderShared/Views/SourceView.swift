@@ -1,6 +1,7 @@
 import Accessibility
 import CoreMedia
 import Dependencies
+import ISORecorderProtocol
 import NDI
 import Sharing
 import SwiftUI

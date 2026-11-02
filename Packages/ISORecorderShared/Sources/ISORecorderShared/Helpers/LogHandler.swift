@@ -1,5 +1,6 @@
 import Dependencies
 import Foundation
+import ISORecorderProtocol
 import OSLog
 import Sentry
 
@@ -18,12 +19,7 @@ struct LogHandler {
 		self.fileLogDestination = fileLogDestination
 	}
 
-	enum Level: String {
-		case debug
-		case info
-		case warning
-		case error
-	}
+	typealias Level = LogLevel
 
 	private func oslog(_ message: String, level: Level) {
 		switch level {
@@ -57,7 +53,9 @@ struct LogHandler {
 	}
 
 	private func file(_ message: String, level: Level) {
+		let timestamp = Date()
 		Task {
+			await LogStore.shared.append(timestamp: timestamp, level: level, message: message)
 			do {
 				try await fileLogHandler?.log(message, level: level)
 			} catch {
@@ -205,6 +203,12 @@ private let liveFileLogHandler: FileLogHandler? = if isRunningTests {
 		date: DateGenerator { Date() },
 		calendar: .autoupdatingCurrent,
 	)
+}
+
+func currentLogFileURL() -> URL? {
+	guard !isRunningTests else { return nil }
+	let day = Date().formatted(Date.ISO8601FormatStyle(timeZone: .autoupdatingCurrent).year().month().day())
+	return fileLogDestination.recordingDirectory.value.appending(component: day).appending(component: ".ISORecorder.log")
 }
 
 let log = LogHandler(

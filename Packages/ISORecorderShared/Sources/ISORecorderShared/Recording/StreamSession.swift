@@ -1,3 +1,5 @@
+import ISORecorderProtocol
+
 // import AsyncAlgorithms
 import AudioToolbox
 import AVFoundation

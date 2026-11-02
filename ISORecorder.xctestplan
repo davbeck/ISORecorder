@@ -1,52 +1,66 @@
 {
-  "configurations" : [
+  "configurations": [
     {
-      "id" : "0F184CF7-6E38-48B7-9E0B-EFDBFFF115D4",
-      "name" : "Test Scheme Action",
-      "options" : {
-        "environmentVariableEntries" : [
+      "id": "0F184CF7-6E38-48B7-9E0B-EFDBFFF115D4",
+      "name": "Test Scheme Action",
+      "options": {
+        "environmentVariableEntries": [
           {
-            "key" : "PATH",
-            "value" : "\/opt\/homebrew\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin:\/usr\/sbin:\/sbin"
+            "key": "PATH",
+            "value": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
           }
         ]
       }
     }
   ],
-  "defaultOptions" : {
-    "performanceAntipatternCheckerEnabled" : true,
-    "targetForVariableExpansion" : {
-      "containerPath" : "container:ISORecorder.xcodeproj",
-      "identifier" : "1128564F2CFB686800D6E6BA",
-      "name" : "ISORecorder"
+  "defaultOptions": {
+    "performanceAntipatternCheckerEnabled": true,
+    "targetForVariableExpansion": {
+      "containerPath": "container:ISORecorder.xcodeproj",
+      "identifier": "1128564F2CFB686800D6E6BA",
+      "name": "ISORecorder"
     }
   },
-  "testTargets" : [
+  "testTargets": [
     {
-      "target" : {
-        "containerPath" : "container:Packages\/ISORecorderShared",
-        "identifier" : "ISORecorderSharedTests",
-        "name" : "ISORecorderSharedTests"
+      "target": {
+        "containerPath": "container:Packages/ISORecorderShared",
+        "identifier": "ISORecorderSharedTests",
+        "name": "ISORecorderSharedTests"
       }
     },
     {
-      "enabled" : false,
-      "parallelizable" : true,
-      "target" : {
-        "containerPath" : "container:ISORecorder.xcodeproj",
-        "identifier" : "112856602CFB686A00D6E6BA",
-        "name" : "ISORecorderTests"
+      "enabled": false,
+      "parallelizable": true,
+      "target": {
+        "containerPath": "container:ISORecorder.xcodeproj",
+        "identifier": "112856602CFB686A00D6E6BA",
+        "name": "ISORecorderTests"
       }
     },
     {
-      "enabled" : false,
-      "parallelizable" : true,
-      "target" : {
-        "containerPath" : "container:ISORecorder.xcodeproj",
-        "identifier" : "1128566A2CFB686A00D6E6BA",
-        "name" : "ISORecorderUITests"
+      "enabled": false,
+      "parallelizable": true,
+      "target": {
+        "containerPath": "container:ISORecorder.xcodeproj",
+        "identifier": "1128566A2CFB686A00D6E6BA",
+        "name": "ISORecorderUITests"
+      }
+    },
+    {
+      "target": {
+        "containerPath": "container:Packages/ISORecorderShared",
+        "identifier": "ISORecorderProtocolTests",
+        "name": "ISORecorderProtocolTests"
+      }
+    },
+    {
+      "target": {
+        "containerPath": "container:Packages/ISORecorderShared",
+        "identifier": "ISORemoteFeatureTests",
+        "name": "ISORemoteFeatureTests"
       }
     }
   ],
-  "version" : 1
+  "version": 1
 }

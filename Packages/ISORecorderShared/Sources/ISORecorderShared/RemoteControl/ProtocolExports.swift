@@ -1,0 +1,4 @@
+import ISORecorderProtocol
+
+typealias SourceRecordingStatus = ISORecorderProtocol.SourceRecordingStatus
+typealias RecordingTrackState = ISORecorderProtocol.RecordingTrackState

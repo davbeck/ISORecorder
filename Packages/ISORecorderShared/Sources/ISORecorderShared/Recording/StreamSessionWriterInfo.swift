@@ -1,14 +1,9 @@
 import Algorithms
 import CoreMedia
 import Foundation
+import ISORecorderProtocol
 import Observation
 import Synchronization
-
-enum RecordingTrackState: Sendable {
-	case waiting
-	case recording
-	case failed
-}
 
 struct StreamSessionInfo {
 	// MARK: - Storage
@@ -78,5 +73,20 @@ struct StreamSessionWriterInfo: Sendable {
 
 	nonisolated init(startTime: CMTime = .zero) {
 		self.startTime = startTime
+	}
+}
+
+extension StreamSessionInfo {
+	var remoteHealth: RecordingHealth {
+		var health = RecordingHealth()
+		health.audioState = audioState
+		health.videoState = videoState
+		health.hasAudioGaps = hasAudioGaps
+		health.hasVideoGaps = hasVideoGaps
+		health.wasInterrupted = wasInterrupted
+		health.droppedAudioFrameCount = droppedAudioFrameCount
+		health.droppedVideoFrameCount = droppedVideoFrameCount
+		health.finalizationFailureCount = finalizationFailureCount
+		return health
 	}
 }
