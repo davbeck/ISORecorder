@@ -15,6 +15,7 @@ struct NDIFrameSource: BufferedFrameSource {
 	let id: ConnectionID
 	let player: NDIPlayer
 	private let deliveryCoordinator: NDIFrameDeliveryCoordinator
+	private let sourceClock = FrameSourceClock()
 	private let registerFrames: NDIFrameRegistrar
 	private let synchronizeRegisteredFrameDelivery: @Sendable () async -> Void
 
@@ -56,10 +57,19 @@ struct NDIFrameSource: BufferedFrameSource {
 	) async -> any AsyncSequence<FrameDelivery, Never> {
 		let isAudioEnabled = ndiAudioEnabled
 		let upstreamDropSequencer = NDIUpstreamDropSequencer()
+		let sourceClock = sourceClock
 		let upstreamFrames = await registerFrames(
 			.lowLatency,
 			{ frame in
-				upstreamDropSequencer.shouldInclude(
+				// Observe before buffering so encoder/preview delays do not move the clock.
+				switch frame {
+				case let .audio(audio):
+					sourceClock.observe(CMTime(audio.timecode), media: .audio, at: CMClockGetTime(CMClockGetHostTimeClock()))
+				case let .video(video):
+					sourceClock.observe(CMTime(video.timecode), media: .video, at: CMClockGetTime(CMClockGetHostTimeClock()))
+				default: break
+				}
+				return upstreamDropSequencer.shouldInclude(
 					frame,
 					isAudioEnabled: isAudioEnabled,
 				)
@@ -90,6 +100,10 @@ struct NDIFrameSource: BufferedFrameSource {
 	func synchronizeFrameDelivery() async {
 		await player.synchronizeFrameDelivery()
 		deliveryCoordinator.synchronizeDelivery()
+	}
+
+	func presentationTime(forHostTime time: CMTime) -> CMTime? {
+		sourceClock.presentationTime(forHostTime: time)
 	}
 
 	var sourceName: String {

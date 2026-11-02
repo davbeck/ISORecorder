@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 import Synchronization
 
@@ -6,6 +7,7 @@ final class MockFrameSource: BufferedFrameSource {
 
 	let hasAudio: Bool
 	let hasVideo: Bool
+	private let sourcePresentationTime: @Sendable (CMTime) -> CMTime?
 
 	private struct State: Sendable {
 		struct Subscription: Sendable {
@@ -19,10 +21,15 @@ final class MockFrameSource: BufferedFrameSource {
 
 	private let state: Mutex<State> = .init(.init())
 
-	init(id: ConnectionID = .ndi(name: UUID().uuidString), hasAudio: Bool = true, hasVideo: Bool = true) {
+	init(id: ConnectionID = .ndi(name: UUID().uuidString), hasAudio: Bool = true, hasVideo: Bool = true, presentationTime: @escaping @Sendable (CMTime) -> CMTime? = { _ in nil }) {
 		self.id = id
 		self.hasAudio = hasAudio
 		self.hasVideo = hasVideo
+		self.sourcePresentationTime = presentationTime
+	}
+
+	func presentationTime(forHostTime time: CMTime) -> CMTime? {
+		sourcePresentationTime(time)
 	}
 
 	func frames() async -> any AsyncSequence<FrameDelivery, Never> {

@@ -61,8 +61,8 @@ struct StreamSessionSynchronizationTests {
 		#expect(rms(audio, in: 40.33 ..< 40.37) > 0.1)
 	}
 
-	@Test(arguments: [RecordingOutputMode.separateFiles, .combinedAudioVideo])
-	func delayedSourcesShareStartAndChopTimes(mode: RecordingOutputMode) async throws {
+	@Test(arguments: [RecordingOutputMode.separateFiles, .combinedAudioVideo], [false, true])
+	func delayedSourcesShareStartAndChopTimes(mode: RecordingOutputMode, relativeCameraClock: Bool) async throws {
 		let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 		defer { try? FileManager.default.removeItem(at: directory) }
 		let instant = RecordingInstant(date: Date(timeIntervalSince1970: 1000), hostTime: CMTime(seconds: 20, preferredTimescale: 600))
@@ -70,7 +70,11 @@ struct StreamSessionSynchronizationTests {
 		let end = RecordingInstant(date: instant.date.addingTimeInterval(58), hostTime: instant.hostTime + CMTime(seconds: 58, preferredTimescale: 600))
 		let connections: [ConnectionID] = [.videoDevice(id: "Fast", audioID: "Audio"), .ndi(name: "Slow")]
 		for (index, connection) in connections.enumerated() {
-			let source = MockFrameSource(hasAudio: true, hasVideo: true)
+			let sourceClock = FrameSourceClock()
+			if index == 1, relativeCameraClock {
+				sourceClock.observe(CMTime(seconds: 5, preferredTimescale: 600), media: .video, at: instant.hostTime)
+			}
+			let source = MockFrameSource(hasAudio: true, hasVideo: true, presentationTime: { sourceClock.presentationTime(forHostTime: $0) })
 			let output = directory.appendingPathComponent("Source\(index)")
 			let session = StreamSession(
 				connectionID: connection, frameSource: source, activeItem: "Sermon",
@@ -82,10 +86,10 @@ struct StreamSessionSynchronizationTests {
 				if boundary.date == cut.date {
 					await session.chop(at: cut)
 				}
-				let first = boundary.presentationTime(for: connection) + CMTime(seconds: index == 0 ? 0 : 27, preferredTimescale: 600)
+				let sourceTime = sourceClock.presentationTime(forHostTime: boundary.hostTime) ?? boundary.presentationTime(for: connection)
+				let first = sourceTime + CMTime(seconds: index == 0 ? 0 : 27, preferredTimescale: 600)
 				source.send(.video(TestVideoFrame(presentationTime: first, resolution: CGSize(width: 160, height: 90), red: 220, green: 20, blue: 20)))
 				source.send(.audio(TestAudioFrame(presentationTime: first)))
-				_ = await session.infoPublisher.first { $0.videoInfo?.lastTime ?? .zero > first && $0.audioInfo?.lastTime ?? .zero > first }
 			}
 			// Both tracks disappear before the stop command as well.
 			await session.stop(at: end)
@@ -132,6 +136,26 @@ struct StreamSessionSynchronizationTests {
 		try await writer.finish(at: CMTime(seconds: 1.1, preferredTimescale: 48000))
 		let samples = try await decodeAudio(writer.outputURL)
 		expectNoDifference(samples.count / 2, 2400)
+	}
+
+	@Test
+	func audioTimestampJitterDoesNotAccumulateSamples() async throws {
+		let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		defer { try? FileManager.default.removeItem(at: directory) }
+		let start = CMTime(value: 480_000, timescale: 48000)
+		let writer = try AudioWriterSession(
+			startTime: start, name: "Jitter", sampleRate: 48000, numberOfChannels: 2,
+			encodingConfig: AudioEncodingConfig(format: .pcm), recordingDirectory: directory,
+		)
+		for index in 0 ..< 50 {
+			// A one-sample gap followed by a one-sample overlap must not lengthen audio.
+			let offset = index * 960 + (index.isMultiple(of: 2) ? 1 : 0)
+			let frame = TestAudioFrame(presentationTime: start + CMTime(value: Int64(offset), timescale: 48000))
+			try await writer.appendAudio(#require(frame.sampleBuffer))
+		}
+		try await writer.finish(at: start + CMTime(seconds: 1, preferredTimescale: 48000))
+		let samples = try await decodeAudio(writer.outputURL)
+		expectNoDifference(samples.count / 2, 48000)
 	}
 
 	@Test

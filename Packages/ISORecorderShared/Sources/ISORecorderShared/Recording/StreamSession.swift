@@ -728,7 +728,9 @@ public actor StreamSession {
 	}
 
 	private func sourceTime(for instant: RecordingInstant?) -> CMTime? {
-		canUseRecordingClock ? instant?.presentationTime(for: connectionID) : nil
+		guard canUseRecordingClock, let instant else { return nil }
+		return frameSource.presentationTime(forHostTime: instant.hostTime)
+			?? instant.presentationTime(for: connectionID)
 	}
 
 	private func writerDate(for track: RecordingTrack) -> Date? {
@@ -1469,11 +1471,16 @@ class WriterSession {
 
 	func appendAudio(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput) async throws {
 		audioFormat = sampleBuffer.formatDescription
-		guard let sampleBuffer = try sampleBuffer.audioSamples(startingAt: startTime) else { return }
 		try await fillAudio(through: sampleBuffer.presentationTimeStamp, input: input)
-		try await append(sampleBuffer, to: input)
-		let end = sampleBuffer.presentationTimeStamp + sampleBuffer.duration
-		audioEndTime = max(audioEndTime ?? startTime, end)
+		let time = audioEndTime ?? startTime
+		guard let sampleBuffer = try sampleBuffer.audioSamples(startingAt: time),
+		      let audioFormat,
+		      let description = CMAudioFormatDescriptionGetStreamBasicDescription(audioFormat)
+		else { return }
+		let aligned = try sampleBuffer.retimed(at: time, sampleDuration: CMTime(value: 1, timescale: CMTimeScale(description.pointee.mSampleRate)))
+		try await append(aligned, to: input)
+		// Count samples actually written, including silence and excluding overlaps.
+		audioEndTime = time + aligned.duration
 	}
 
 	func fillAudio(through endTime: CMTime, input: AVAssetWriterInput) async throws {
@@ -1496,7 +1503,7 @@ class WriterSession {
 
 	func appendVideo(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput) async throws {
 		if lastVideoSample == nil, sampleBuffer.presentationTimeStamp > startTime {
-			let firstFrame = try sampleBuffer.videoFrame(at: startTime, duration: sampleBuffer.presentationTimeStamp - startTime)
+			let firstFrame = try sampleBuffer.retimed(at: startTime, sampleDuration: sampleBuffer.presentationTimeStamp - startTime)
 			try await append(firstFrame, to: input)
 		}
 		try await append(sampleBuffer, to: input)
@@ -1508,7 +1515,7 @@ class WriterSession {
 		      endTime > sample.presentationTimeStamp + sample.duration
 		else { return }
 		let duration = sample.duration
-		let heldFrame = try sample.videoFrame(at: endTime - duration, duration: duration)
+		let heldFrame = try sample.retimed(at: endTime - duration, sampleDuration: duration)
 		try await append(heldFrame, to: input)
 	}
 

@@ -96,6 +96,9 @@ public protocol FrameSource: Sendable, Identifiable {
 	/// Waits until source-side delivery bookkeeping for previously yielded frames
 	/// (including buffer-drop callbacks) has completed.
 	func synchronizeFrameDelivery() async
+
+	/// Maps a Mac host-clock instant into this source's media clock, when known.
+	func presentationTime(forHostTime time: CMTime) -> CMTime?
 }
 
 /// A source that can tailor buffering and report drops for each subscriber.
@@ -116,6 +119,8 @@ public extension FrameSource {
 	func enqueueBoundary(id: UUID) async -> Bool { false }
 
 	func synchronizeFrameDelivery() async {}
+
+	func presentationTime(forHostTime time: CMTime) -> CMTime? { nil }
 }
 
 extension FrameSource {

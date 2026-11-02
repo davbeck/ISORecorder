@@ -14,7 +14,8 @@ extension CMSampleBuffer {
 		guard let formatDescription,
 		      let description = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription)
 		else { throw MediaPaddingError.unsupportedAudioFormat }
-		let skip = Int(CMTimeConvertScale(time - presentationTimeStamp, timescale: CMTimeScale(description.pointee.mSampleRate), method: .roundAwayFromZero).value)
+		let skip = Int(CMTimeConvertScale(time - presentationTimeStamp, timescale: CMTimeScale(description.pointee.mSampleRate), method: .roundHalfAwayFromZero).value)
+		guard skip > 0 else { return self }
 		guard skip < numSamples else { return nil }
 		let count = numSamples - skip
 		guard let audio = AVAudioPCMBuffer(pcmFormat: AVAudioFormat(cmAudioFormatDescription: formatDescription), frameCapacity: AVAudioFrameCount(count)) else {
@@ -49,8 +50,8 @@ extension CMSampleBuffer {
 		return copy
 	}
 
-	func videoFrame(at time: CMTime, duration: CMTime) throws -> CMSampleBuffer {
-		var timing = CMSampleTimingInfo(duration: duration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+	func retimed(at time: CMTime, sampleDuration: CMTime) throws -> CMSampleBuffer {
+		var timing = CMSampleTimingInfo(duration: sampleDuration, presentationTimeStamp: time, decodeTimeStamp: .invalid)
 		var copy: CMSampleBuffer?
 		let status = CMSampleBufferCreateCopyWithNewTiming(
 			allocator: kCFAllocatorDefault,
@@ -60,7 +61,7 @@ extension CMSampleBuffer {
 			sampleBufferOut: &copy,
 		)
 		guard status == noErr, let copy else {
-			throw MediaPaddingError.coreMedia(operation: "Retiming video", status: status)
+			throw MediaPaddingError.coreMedia(operation: "Retiming media", status: status)
 		}
 		return copy
 	}
