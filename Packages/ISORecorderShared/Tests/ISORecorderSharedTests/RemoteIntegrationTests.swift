@@ -80,6 +80,10 @@ private final class RemoteTestPeer {
 			let update = try await second.next { $0.kind == "update" }
 			if case let .update(value) = update.payload { #expect(value.recorder.sectionName == "Integration Section") }
 			try await first.command(.setRecordingActive(true))
+			let chopID = UUID()
+			try await first.command(.chop, id: chopID)
+			try await first.command(.chop, id: chopID)
+			#expect(manager.chopCount == 1)
 			let (data, response) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8765/recording/status")!)
 			#expect((response as? HTTPURLResponse)?.statusCode == 200)
 			let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

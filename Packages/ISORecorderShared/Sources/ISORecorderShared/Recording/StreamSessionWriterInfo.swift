@@ -8,6 +8,7 @@ import Synchronization
 struct StreamSessionInfo {
 	// MARK: - Storage
 
+	var videoAspectRatio: Double?
 	var videoInfo: StreamSessionWriterInfo?
 	var audioInfo: StreamSessionWriterInfo?
 	var videoState = RecordingTrackState.waiting

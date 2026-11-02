@@ -60,8 +60,7 @@ public final class RemoteRecorderModel {
 		guard active != isForeground else { return }
 		isForeground = active
 		if active {
-			connectionState = .discovering
-			driver.browse(results: { [weak self] in self?.receiveDiscovery($0) }, failure: { [weak self] in self?.errorMessage = $0.localizedDescription })
+			beginDiscovery()
 		} else {
 			disconnect(); driver.stopBrowsing(); recorders = []; state = .init(); identity = nil; logs = []; metrics = nil
 		}
@@ -75,7 +74,13 @@ public final class RemoteRecorderModel {
 	}
 
 	public func reconnect() {
-		disconnect(); retryAttempt = 0; errorMessage = nil; connectSelected()
+		disconnect(); retryAttempt = 0; errorMessage = nil; beginDiscovery(); connectSelected()
+	}
+
+	private func beginDiscovery() {
+		guard isForeground else { return }
+		connectionState = .discovering
+		driver.browse(results: { [weak self] in self?.receiveDiscovery($0) }, failure: { [weak self] in self?.errorMessage = $0.localizedDescription })
 	}
 
 	private func receiveDiscovery(_ results: [DiscoveredRecorder]) {
@@ -144,6 +149,11 @@ public final class RemoteRecorderModel {
 	@discardableResult
 	public func send(_ command: RemoteCommand) -> UUID? {
 		guard connectionState == .connected else { return nil }
+		switch command {
+		case .setRecordingActive, .setSectionName: guard canControl else { return nil }
+		case .chop: guard canControl && isRecording else { return nil }
+		default: break
+		}
 		if case .requestSnapshot = command {
 			guard !inFlight.values.contains(.requestSnapshot) else { return nil }
 		}

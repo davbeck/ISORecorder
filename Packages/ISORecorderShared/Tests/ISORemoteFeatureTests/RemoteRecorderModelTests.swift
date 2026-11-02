@@ -2,6 +2,7 @@ import Dependencies
 import DependenciesTestSupport
 import Foundation
 import ISORecorderProtocol
+import NDI
 import Network
 import Testing
 @testable import ISORemoteFeature
@@ -112,5 +113,22 @@ final class Driver: RemoteConnectionDriver {
 		#expect(model.connectionState == .incompatible)
 		#expect(!model.canControl)
 		model.setForeground(false)
+	}
+
+	@Test func previewsUseLowestVideoOnlyAndReleaseOnBackground() {
+		let driver = Driver(), chosen = recorder()
+		let model = RemoteRecorderModel(driver: driver, selectedID: chosen.id)
+		model.setForeground(true); driver.results?([chosen]); driver.handshake(id: chosen.id)
+		var snapshot = RecorderSnapshot()
+		var source = RemoteSource(id: UUID(), name: "Camera")
+		source.preview = .directNDI(name: "Test Camera")
+		snapshot.sources = [source]
+		driver.message?(.init(.snapshot(snapshot), revision: 2))
+		weak var player = model.players[source.id]
+		#expect(player?.configuration.bandwidth == .lowest)
+		#expect(player?.configuration.capturedMedia == [.video])
+		model.setForeground(false)
+		#expect(model.players.isEmpty)
+		#expect(player == nil)
 	}
 }

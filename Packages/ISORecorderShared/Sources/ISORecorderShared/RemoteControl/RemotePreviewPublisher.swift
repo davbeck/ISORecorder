@@ -37,6 +37,21 @@ private final class PreviewWorker: @unchecked Sendable {
 		}
 	}
 
+	func connectionCounts(clock: any Clock<Duration>) -> AsyncStream<Int> {
+		let timer = clock.timer(interval: .milliseconds(250))
+		let (stream, continuation) = AsyncStream<Int>.makeStream(bufferingPolicy: .bufferingNewest(1))
+		let task = Task { [weak self] in
+			var previous: Int?
+			for await _ in timer {
+				guard let count = await self?.receiverCount(), !Task.isCancelled else { break }
+				if count != previous { continuation.yield(count); previous = count }
+			}
+			continuation.finish()
+		}
+		continuation.onTermination = { _ in task.cancel() }
+		return stream
+	}
+
 	func releaseBuffers() async {
 		await withCheckedContinuation { continuation in
 			queue.async {
@@ -71,7 +86,7 @@ private final class PreviewWorker: @unchecked Sendable {
 					if self.context == nil { self.context = CIContext(options: [.cacheIntermediates: false]) }
 					let scaled = image.transformed(by: .init(scaleX: size.width / image.extent.width, y: size.height / image.extent.height))
 					self.context!.render(scaled, to: buffer)
-					try self.sender.send(NDISendVideoFrame(pixelBuffer: buffer, frameRate: CMTime(value: Int64(self.configuration.framesPerSecond), timescale: 1), timecode: timecode))
+					try self.sender.send(NDISendVideoFrame(pixelBuffer: buffer, frameRate: CMTime(seconds: self.configuration.framesPerSecond, preferredTimescale: 1000), timecode: timecode))
 					continuation.resume()
 				} catch { continuation.resume(throwing: error) }
 			}
@@ -99,10 +114,9 @@ final class RemotePreviewPublisher {
 			return nil
 		}
 		self.worker = worker; name = worker.name; self.sourceID = source.id; self.source = source; self.configuration = configuration
-		let timer = clock.timer(interval: .milliseconds(250))
-		monitor = Task { [weak self, worker] in
-			for await _ in timer {
-				let count = await worker.receiverCount()
+		let counts = worker.connectionCounts(clock: clock)
+		monitor = Task { [weak self] in
+			for await count in counts {
 				guard !Task.isCancelled else { return }
 				await self?.setDemand(count > 0)
 			}

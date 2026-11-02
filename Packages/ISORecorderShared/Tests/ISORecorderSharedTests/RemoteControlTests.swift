@@ -42,6 +42,17 @@ import Testing
 }
 
 @Suite struct LogStoreTests {
+	@Test func excludesOldEntriesWithoutRelyingOnTheCap() async throws {
+		let now = Date(timeIntervalSince1970: 1_700_000_000)
+		let store = LogStore(date: .init { now })
+		await store.append(timestamp: now - 301, level: .info, message: "Old")
+		await store.append(timestamp: now - 299, level: .info, message: "Recent")
+		let stream = try await store.subscribe()
+		var iterator = stream.makeAsyncIterator()
+		let history = await iterator.next()
+		#expect(history?.map(\.message) == ["Recent"])
+	}
+
 	@Test func historyCutoffCapAndLiveHandoff() async throws {
 		let now = Date(timeIntervalSince1970: 1_700_000_000)
 		let store = LogStore(date: .init { now })

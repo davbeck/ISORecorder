@@ -33,13 +33,14 @@ let package = Package(
 	targets: [
 		.target(name: "ISORecorderProtocol"),
 		.target(name: "ISORecorderTransport", dependencies: ["ISORecorderProtocol"]),
-		.target(name: "ISORemoteFeature", dependencies: ["ISORecorderProtocol", "ISORecorderTransport", .product(name: "NDI", package: "swift-ndi"), .product(name: "Dependencies", package: "swift-dependencies")]),
+		.target(name: "ISORecorderLogUI", dependencies: ["ISORecorderProtocol"]),
+		.target(name: "ISORemoteFeature", dependencies: ["ISORecorderProtocol", "ISORecorderTransport", "ISORecorderLogUI", .product(name: "NDI", package: "swift-ndi"), .product(name: "Dependencies", package: "swift-dependencies")]),
 		.testTarget(name: "ISORecorderProtocolTests", dependencies: ["ISORecorderProtocol", "ISORecorderTransport"]),
-		.testTarget(name: "ISORemoteFeatureTests", dependencies: ["ISORemoteFeature", .product(name: "DependenciesTestSupport", package: "swift-dependencies")]),
+		.testTarget(name: "ISORemoteFeatureTests", dependencies: ["ISORemoteFeature", .product(name: "DependenciesTestSupport", package: "swift-dependencies"), .product(name: "SnapshotTesting", package: "swift-snapshot-testing")], exclude: ["__Snapshots__"]),
 		.target(
 			name: "ISORecorderShared",
 			dependencies: [
-				"ISORecorderProtocol", "ISORecorderTransport", "ISORemoteFeature",
+				"ISORecorderProtocol", "ISORecorderTransport", "ISORecorderLogUI",
 				.product(name: "SFSafeSymbols", package: "sfsafesymbols"),
 				.product(name: "Sharing", package: "swift-sharing"),
 				.product(name: "Dependencies", package: "swift-dependencies"),
@@ -60,7 +61,7 @@ let package = Package(
 		.testTarget(
 			name: "ISORecorderSharedTests",
 			dependencies: [
-				"ISORecorderShared", "ISORecorderProtocol", "ISORecorderTransport",
+				"ISORecorderShared", "ISORecorderProtocol", "ISORecorderTransport", "ISORemoteFeature",
 				.product(name: "DependenciesTestSupport", package: "swift-dependencies"),
 				.product(name: "SnapshotTesting", package: "swift-snapshot-testing"),
 				.product(name: "Subprocess", package: "swift-subprocess"),

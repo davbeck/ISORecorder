@@ -16,7 +16,7 @@
 		1170D4ED2D5D8CE300A97C5F /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4EC2D5D8CE300A97C5F /* Dependencies */; };
 		1170D5532D5DAB3000A97C5F /* Application.Mac.NDI.Recording in Embed NDI Recording */ = {isa = PBXBuildFile; fileRef = 113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
         AA0000010000000000000001 = {isa = PBXBuildFile; productRef = AA0000020000000000000001; };
-        AA0000150000000000000001 = {isa = PBXBuildFile; fileRef = 112856A22CFBC1A300D6E6BA; platformFilter = macos; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+        AA0000150000000000000001 = {isa = PBXBuildFile; fileRef = 112856A22CFBC1A300D6E6BA; platformFilters = (macos, ); settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -696,6 +696,7 @@
                 SWIFT_VERSION = 6.0;
                 TARGETED_DEVICE_FAMILY = "1,2";
                 "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
+                "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = arm64;
                 "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
                 "OTHER_LDFLAGS[sdk=iphone*]" = "$(inherited) -lndi_ios -lc++";
                 "CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
@@ -729,6 +730,7 @@
                 SWIFT_VERSION = 6.0;
                 TARGETED_DEVICE_FAMILY = "1,2";
                 "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
+                "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = arm64;
                 "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
                 "OTHER_LDFLAGS[sdk=iphone*]" = "$(inherited) -lndi_ios -lc++";
                 "CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";

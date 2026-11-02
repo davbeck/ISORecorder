@@ -1,5 +1,5 @@
+import ISORecorderLogUI
 import ISORecorderProtocol
-import ISORemoteFeature
 import SwiftUI
 
 public struct RecorderLogsView: View {

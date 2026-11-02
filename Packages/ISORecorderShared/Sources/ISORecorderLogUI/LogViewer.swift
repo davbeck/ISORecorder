@@ -105,13 +105,3 @@ private struct LogDocument: FileDocument {
 	init(configuration: ReadConfiguration) throws { text = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self) }
 	func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { .init(regularFileWithContents: Data(text.utf8)) }
 }
-
-public struct RemoteLogsView: View {
-	@Bindable private var model: RemoteRecorderModel
-	public init(model: RemoteRecorderModel) { self.model = model }
-	public var body: some View {
-		LogViewer(entries: model.logs, metrics: model.metrics, connection: "\(model.selectedName) · \(model.connectionState.rawValue)")
-			.onAppear { model.beginLogs() }
-			.onDisappear { model.endLogs() }
-	}
-}

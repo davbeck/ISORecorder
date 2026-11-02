@@ -5,6 +5,8 @@ import SwiftUI
 public struct RemoteRecorderView: View {
 	@Bindable private var model: RemoteRecorderModel
 	@Environment(\.openWindow) private var openWindow
+	@SceneStorage("remoteSidebarVisible") private var sidebarVisible = true
+	@State private var columnVisibility = NavigationSplitViewVisibility.automatic
 	#if os(iOS)
 		@Environment(\.horizontalSizeClass) private var sizeClass
 	#endif
@@ -31,7 +33,7 @@ public struct RemoteRecorderView: View {
 	}
 
 	private var splitView: some View {
-		NavigationSplitView {
+		NavigationSplitView(columnVisibility: $columnVisibility) {
 			browser.navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 350)
 		} detail: {
 			#if os(macOS)
@@ -42,6 +44,8 @@ public struct RemoteRecorderView: View {
 				}
 			#endif
 		}
+		.onAppear { columnVisibility = sidebarVisible ? .all : .detailOnly }
+		.onChange(of: columnVisibility) { _, visibility in sidebarVisible = visibility != .detailOnly }
 	}
 
 	private var browser: some View {
@@ -58,12 +62,18 @@ public struct RemoteRecorderView: View {
 		.navigationTitle("Recorders")
 		.overlay {
 			if model.recorders.isEmpty {
-				ContentUnavailableView("Looking for Recorders", systemImage: "network", description: Text("Open ISORecorder with remote control enabled on the same local network."))
+				if let error = model.errorMessage {
+					ContentUnavailableView {
+						Label("Couldn’t Find Recorders", systemImage: "network")
+					} description: { Text(error) } actions: { Button("Search Again") { model.reconnect() } }
+				} else {
+					ContentUnavailableView("Looking for Recorders", systemImage: "network", description: Text("Open ISORecorder with remote control enabled on the same local network."))
+				}
 			}
 		}
 	}
 
-	private var dashboard: some View {
+	var dashboard: some View {
 		VStack(spacing: 0) {
 			if model.selectedID != nil {
 				HStack {
@@ -87,7 +97,7 @@ public struct RemoteRecorderView: View {
 							Button("Rename Section", systemImage: "pencil") { model.isRenamingSection = true }.labelStyle(.iconOnly).disabled(!model.canControl).help("Rename the current section")
 						}
 						if snapshot.fallbackDirectoryWarning { Label("Using the fallback recording folder", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
-						LazyVGrid(columns: [.init(.adaptive(minimum: 260), spacing: 16)], spacing: 16) {
+						LazyVGrid(columns: [.init(.adaptive(minimum: 260), spacing: 16, alignment: .top)], spacing: 16) {
 							ForEach(snapshot.sources) { source in RemoteSourceTile(source: source, player: model.isConnected ? model.players[source.id] : nil) }
 						}
 						if snapshot.sources.isEmpty { ContentUnavailableView("No Sources", systemImage: "video", description: Text("Add recording sources in ISORecorder.")) }
@@ -149,7 +159,12 @@ private struct RemoteSourceTile: View {
 				Text(Duration.seconds(source.duration ?? 0).formatted(.time(pattern: .hourMinuteSecond))).monospacedDigit().foregroundStyle(.secondary)
 			}
 			if source.status != .idle && source.status != .recording {
-				Label(source.status.message, systemImage: source.status == .waiting ? "clock" : "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
+				Label {
+					Text(source.status.message).foregroundStyle(.primary)
+				} icon: {
+					Image(systemName: source.status == .waiting ? "clock" : "exclamationmark.triangle.fill")
+						.foregroundStyle(source.status == .waiting ? Color.secondary : .orange)
+				}.font(.callout)
 			}
 			ForEach(source.audio.levels.indices, id: \.self) { index in
 				HStack {
@@ -173,7 +188,7 @@ private struct RenameSectionView: View {
 			TextField("Section name", text: $name).textFieldStyle(.roundedBorder).onSubmit { save() }
 			HStack {
 				Spacer()
-				Button("Cancel", role: .cancel) { dismiss() }
+				Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
 				Button("Save") { save() }.keyboardShortcut(.defaultAction).disabled(!model.canControl)
 			}
 		}.padding().frame(minWidth: 300).onAppear { name = model.snapshot?.sectionName ?? "" }

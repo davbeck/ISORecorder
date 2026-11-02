@@ -129,6 +129,8 @@ final class RecorderStatePublisher {
 			}
 			var remote = RemoteSource(id: source.id, name: source.name)
 			remote.hasAudio = hasAudio; remote.hasVideo = hasVideo; remote.isAvailable = source.frameSource != nil
+			remote.audioAvailable = remote.isAvailable && hasAudio
+			remote.videoAvailable = remote.isAvailable && hasVideo
 			let info = infos[source.id]
 			remote.health = info?.remoteHealth
 			remote.duration = info?.duration.map { Double($0.components.seconds) + Double($0.components.attoseconds) / 1e18 }
@@ -146,7 +148,7 @@ final class RecorderStatePublisher {
 			} else {
 				proxies.removeValue(forKey: source.id)?.stop()
 			}
-			remote.aspectRatio = proxies[source.id]?.aspectRatio ?? snapshot.sources.first(where: { $0.id == source.id })?.aspectRatio ?? 16 / 9
+			remote.aspectRatio = info?.videoAspectRatio ?? proxies[source.id]?.aspectRatio ?? snapshot.sources.first(where: { $0.id == source.id })?.aspectRatio ?? 16 / 9
 			return remote
 		}
 		if snapshot != value { snapshot = value; onSnapshot?(value) }

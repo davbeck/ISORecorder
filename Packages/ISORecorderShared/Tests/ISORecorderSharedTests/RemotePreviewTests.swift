@@ -13,10 +13,10 @@ import Testing
 		let receivers = LockIsolated(0)
 		let sends = AsyncStream<CGSize>.makeStream()
 		var iterator = sends.stream.makeAsyncIterator()
-		let destructions = LockIsolated(0)
+		let creations = LockIsolated(0)
 		var ndi = NDI()
-		ndi.NDIlib_send_create = { _ in OpaquePointer(bitPattern: 1) }
-		ndi.NDIlib_send_destroy = { _ in destructions.withValue { $0 += 1 } }
+		ndi.NDIlib_send_create = { _ in creations.withValue { $0 += 1 }; return OpaquePointer(bitPattern: 1) }
+		ndi.NDIlib_send_destroy = { _ in }
 		ndi.NDIlib_send_get_source_name = { _ in nil }
 		ndi.NDIlib_send_get_no_connections = { _, _ in Int32(receivers.value) }
 		ndi.NDIlib_send_send_video_v2 = { _, frame in
@@ -29,6 +29,7 @@ import Testing
 		} operation: {
 			let proxy = try #require(RemotePreviewPublisher(instanceID: UUID(), sourceID: UUID(), source: source))
 			#expect(source.subscriberCount == 0)
+			#expect(creations.value == 1)
 			await proxy.setDemand(false)
 			#expect(source.subscriberCount == 0)
 			let recordingFrames = await source.frames(bufferingPolicy: .recording)
@@ -43,6 +44,7 @@ import Testing
 			receivers.setValue(0)
 			await proxy.setDemand(false)
 			#expect(source.subscriberCount == 1)
+			#expect(creations.value == 1)
 			withExtendedLifetime(recordingFrames) {}
 			proxy.stop()
 		}

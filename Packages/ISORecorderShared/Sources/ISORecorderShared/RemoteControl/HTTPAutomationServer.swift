@@ -2,7 +2,8 @@ import Foundation
 import Network
 @preconcurrency import NWHTTPServer
 
-actor HTTPAutomationServer {
+@MainActor
+final class HTTPAutomationServer {
 	private var server: HTTPServer?
 	private let gateway: RecorderCommandGateway
 	init(gateway: RecorderCommandGateway) { self.gateway = gateway }

@@ -153,5 +153,8 @@ public final class WebSocketChannel {
 		onClose?(error)
 	}
 
-	deinit { connection.cancel() }
+	deinit {
+		// A normal close already owns cancellation in its send completion.
+		if !closed { connection.cancel() }
+	}
 }

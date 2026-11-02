@@ -80,6 +80,8 @@ public struct RemoteSource: Codable, Equatable, Identifiable, Sendable {
 	public var name: String
 	public var hasAudio = false
 	public var hasVideo = false
+	public var audioAvailable = false
+	public var videoAvailable = false
 	public var isAvailable = false
 	public var duration: Double?
 	public var status: SourceRecordingStatus = .idle
@@ -254,9 +256,11 @@ public struct RemoteState: Sendable {
 			self.snapshot = update.applying(to: snapshot); revision = envelope.revision
 		case let .meters(meters):
 			guard !needsSnapshot, envelope.revision == revision else { return false }
-			for index in snapshot?.sources.indices ?? 0 ..< 0 {
-				if let levels = meters[snapshot!.sources[index].id] { snapshot!.sources[index].audio = levels }
+			guard var snapshot else { return false }
+			for index in snapshot.sources.indices {
+				if let levels = meters[snapshot.sources[index].id] { snapshot.sources[index].audio = levels }
 			}
+			self.snapshot = snapshot
 		default: break
 		}
 		return true

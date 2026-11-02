@@ -107,7 +107,7 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 			session.channel.close()
 		}
 		sessions = [:]; publisher.stop()
-		await http?.stop(); http = nil
+		http?.stop(); http = nil
 	}
 
 	private static func instanceID() -> UUID {

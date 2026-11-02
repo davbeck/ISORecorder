@@ -825,6 +825,7 @@ public actor StreamSession {
 						resetCombinedWriterAfterFailure(failedTrack: .audio)
 					}
 				case let .video(frame):
+					if frame.resolution.height > 0 { info.videoAspectRatio = frame.resolution.width / frame.resolution.height }
 					do {
 						guard await waitForWriterRetry(.video) else { return }
 

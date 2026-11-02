@@ -755,7 +755,8 @@ final class RecordingManagerMock: RecordingManagerProtocol {
 		self.sources = sources
 	}
 
-	func chop() {}
+	private(set) var chopCount = 0
+	func chop() { chopCount += 1 }
 }
 
 enum RecordingManagerDependencyKey: DependencyKey {
