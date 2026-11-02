@@ -65,10 +65,17 @@ is labeled as last known state, has no live meters/previews, and disables contro
 
 ## Local verification
 
+The final full workspace run passes 272 tests (258 recorder tests, 7 protocol/
+transport tests, and 7 remote feature/snapshot tests). The PR format check passes.
+The signed development iOS archive and unsigned native Mac archive both pass
+`bin/verify-remote-archive.swift`.
+
 The following checks are part of this PR:
 
 - Workspace builds for the recorder and native Mac remote.
-- iOS device build and unsigned archive with the installed NDI static library.
+- iOS device and x86_64 simulator builds, plus signed development and unsigned
+  iOS archives with the installed NDI static library.
+- Native Mac archive with its bundled NDI runtime, notices, and privacy metadata.
 - Protocol round trips, incompatible versions, revision gaps and incremental removal.
 - Bounded output, reliable overflow, and meter coalescing across multiple sources.
 - Selection restoration, discovery deduplication/removal, correlated commands,
