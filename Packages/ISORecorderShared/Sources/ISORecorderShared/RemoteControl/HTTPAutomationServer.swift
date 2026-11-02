@@ -6,7 +6,7 @@ actor HTTPAutomationServer {
 	private var server: HTTPServer?
 	private let gateway: RecorderCommandGateway
 	init(gateway: RecorderCommandGateway) { self.gateway = gateway }
-	func start() throws {
+	func start() async throws {
 		guard server == nil else { return }
 		let gateway = gateway
 		let server = try HTTPServer(port: 8765, queue: .main) { request, response in
@@ -17,9 +17,17 @@ actor HTTPAutomationServer {
 				catch { log.error("Failed to send automation response", error) }
 			}
 		}
-		server.onError { _, error in log.error("HTTP automation server", error) }
-		server.resume()
+		let (ready, continuation) = AsyncThrowingStream<Void, any Error>.makeStream()
+		server.onListen { _ in continuation.yield(); continuation.finish() }
+		server.onError { _, error in
+			log.error("HTTP automation server", error)
+			continuation.finish(throwing: error)
+		}
 		self.server = server
+		server.resume()
+		for try await _ in ready {
+			break
+		}
 	}
 
 	func stop() { server?.suspend(); server = nil }

@@ -15,7 +15,7 @@ final class MockFrameSource: BufferedFrameSource {
 		}
 
 		var subscriptions: [UUID: Subscription] = [:]
-		var subscriberWaiters: [CheckedContinuation<Void, Never>] = []
+		var subscriberWaiters: [(minimumCount: Int, continuation: CheckedContinuation<Void, Never>)] = []
 		var formatConfigs: [AVDeviceFormatConfig] = []
 	}
 
@@ -54,26 +54,29 @@ final class MockFrameSource: BufferedFrameSource {
 		let subscriberWaiters = state.withLock {
 			$0.subscriptions[id] = .init(buffer: buffer)
 
-			let waiters = $0.subscriberWaiters
-			$0.subscriberWaiters.removeAll()
+			let count = $0.subscriptions.count
+			let waiters = $0.subscriberWaiters.filter { $0.minimumCount <= count }
+			$0.subscriberWaiters.removeAll { $0.minimumCount <= count }
 			return waiters
 		}
 		for waiter in subscriberWaiters {
-			waiter.resume()
+			waiter.continuation.resume()
 		}
 
 		return buffer.stream
 	}
 
-	func waitForSubscriber() async {
-		if state.withLock({ !$0.subscriptions.isEmpty }) {
+	var subscriberCount: Int { state.withLock { $0.subscriptions.count } }
+
+	func waitForSubscriber(minimumCount: Int = 1) async {
+		if state.withLock({ $0.subscriptions.count >= minimumCount }) {
 			return
 		}
 
 		await withCheckedContinuation { waiter in
 			let shouldResume = state.withLock { state in
-				guard state.subscriptions.isEmpty else { return true }
-				state.subscriberWaiters.append(waiter)
+				guard state.subscriptions.count < minimumCount else { return true }
+				state.subscriberWaiters.append((minimumCount, waiter))
 				return false
 			}
 

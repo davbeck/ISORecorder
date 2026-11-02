@@ -121,6 +121,7 @@ final class RecorderStatePublisher {
 			}
 			let hasAudio = source.frameSource?.hasAudio ?? source.connectionType.hasAudio
 			let hasVideo = source.frameSource?.hasVideo ?? source.connectionType.hasVideo
+			if !hasAudio || source.frameSource == nil { meters.removeValue(forKey: source.id)?.1.cancel() }
 			if dashboardActive, hasAudio, let frameSource = source.frameSource, meters[source.id]?.0.source.id != frameSource.id {
 				meters.removeValue(forKey: source.id)?.1.cancel()
 				let meter = FrameSourceAudioMeter(source: frameSource)
@@ -131,14 +132,19 @@ final class RecorderStatePublisher {
 			let info = infos[source.id]
 			remote.health = info?.remoteHealth
 			remote.duration = info?.duration.map { Double($0.components.seconds) + Double($0.components.attoseconds) / 1e18 }
+			remote.audio = previousMeters[source.id] ?? .init()
 			remote.status = .init(isRecording: manager.isActive, isSourceAvailable: remote.isAvailable, expectsAudio: hasAudio, expectsVideo: hasVideo, info: remote.health)
-			if case let .ndi(name) = source.connectionType { remote.preview = .directNDI(name: name) }
-			else if hasVideo, let frameSource = source.frameSource, let instanceID {
+			if case let .ndi(name) = source.connectionType {
+				proxies.removeValue(forKey: source.id)?.stop()
+				remote.preview = .directNDI(name: name)
+			} else if hasVideo, let frameSource = source.frameSource, let instanceID {
 				if proxies[source.id]?.sourceID != frameSource.id {
 					proxies.removeValue(forKey: source.id)?.stop()
 					proxies[source.id] = RemotePreviewPublisher(instanceID: instanceID, sourceID: source.id, source: frameSource)
 				}
 				if let name = proxies[source.id]?.name { remote.preview = .proxyNDI(name: name) }
+			} else {
+				proxies.removeValue(forKey: source.id)?.stop()
 			}
 			remote.aspectRatio = proxies[source.id]?.aspectRatio ?? snapshot.sources.first(where: { $0.id == source.id })?.aspectRatio ?? 16 / 9
 			return remote

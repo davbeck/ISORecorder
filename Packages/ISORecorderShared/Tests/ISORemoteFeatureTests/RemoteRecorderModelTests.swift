@@ -1,4 +1,5 @@
 import Dependencies
+import DependenciesTestSupport
 import Foundation
 import ISORecorderProtocol
 import Network
@@ -6,7 +7,7 @@ import Testing
 @testable import ISORemoteFeature
 
 @MainActor
-private final class Driver: RemoteConnectionDriver {
+final class Driver: RemoteConnectionDriver {
 	var results: (@MainActor @Sendable ([DiscoveredRecorder]) -> Void)?
 	var ready: (@MainActor @Sendable () -> Void)?
 	var message: (@MainActor @Sendable (RemoteEnvelope) -> Void)?
@@ -32,7 +33,7 @@ private final class Driver: RemoteConnectionDriver {
 }
 
 @MainActor
-@Suite struct RemoteRecorderModelTests {
+@Suite(.dependencies { $0.continuousClock = TestClock() }) struct RemoteRecorderModelTests {
 	private func recorder(_ id: UUID = UUID(), name: String = "Recorder") -> DiscoveredRecorder { .init(id: id, name: name, endpoint: .hostPort(host: "localhost", port: 1234)) }
 
 	@Test func restoresSelectionDeduplicatesAndRemovesDiscoveryResults() {
@@ -85,18 +86,20 @@ private final class Driver: RemoteConnectionDriver {
 
 	@Test func reconnectUsesInjectedClockAndBackgroundCancelsIt() async {
 		let driver = Driver(), chosen = recorder(), clock = TestClock()
-		let model = withDependencies { $0.continuousClock = clock } operation: { RemoteRecorderModel(driver: driver, selectedID: chosen.id) }
-		model.setForeground(true); driver.results?([chosen]); driver.handshake(id: chosen.id)
-		driver.closed?(RemoteProtocolError.disconnected)
-		#expect(model.connectionState == .reconnecting)
-		await Task.megaYield()
-		await clock.advance(by: .seconds(1))
-		#expect(driver.connections == 2)
-		driver.closed?(nil)
-		model.setForeground(false)
-		await clock.advance(by: .seconds(60))
-		#expect(driver.connections == 2)
-		#expect(RemoteRecorderModel.reconnectDelay(attempt: 20) == .seconds(30))
+		await withDependencies { $0.continuousClock = clock } operation: {
+			let model = RemoteRecorderModel(driver: driver, selectedID: chosen.id)
+			model.setForeground(true); driver.results?([chosen]); driver.handshake(id: chosen.id)
+			driver.closed?(RemoteProtocolError.disconnected)
+			#expect(model.connectionState == .reconnecting)
+			await Task.megaYield()
+			await clock.advance(by: .seconds(1))
+			#expect(driver.connections == 2)
+			driver.closed?(nil)
+			model.setForeground(false)
+			await clock.advance(by: .seconds(60))
+			#expect(driver.connections == 2)
+			#expect(RemoteRecorderModel.reconnectDelay(attempt: 20) == .seconds(30))
+		}
 	}
 
 	@Test func selectionPersistsAndRejectsWrongIdentity() {

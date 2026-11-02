@@ -47,6 +47,7 @@ private final class PreviewWorker: @unchecked Sendable {
 	}
 
 	func send(_ frame: any VideoFrame) async throws {
+		let timecode = NDITimecode.now
 		try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
 			queue.async {
 				do {
@@ -70,7 +71,7 @@ private final class PreviewWorker: @unchecked Sendable {
 					if self.context == nil { self.context = CIContext(options: [.cacheIntermediates: false]) }
 					let scaled = image.transformed(by: .init(scaleX: size.width / image.extent.width, y: size.height / image.extent.height))
 					self.context!.render(scaled, to: buffer)
-					try self.sender.send(NDISendVideoFrame(pixelBuffer: buffer, frameRate: CMTime(value: Int64(self.configuration.framesPerSecond), timescale: 1)))
+					try self.sender.send(NDISendVideoFrame(pixelBuffer: buffer, frameRate: CMTime(value: Int64(self.configuration.framesPerSecond), timescale: 1), timecode: timecode))
 					continuation.resume()
 				} catch { continuation.resume(throwing: error) }
 			}
@@ -108,7 +109,7 @@ final class RemotePreviewPublisher {
 		}
 	}
 
-	private func setDemand(_ active: Bool) async {
+	func setDemand(_ active: Bool) async {
 		if active, frames == nil {
 			let source = source, worker = worker, clock = clock
 			let interval = Duration.seconds(1 / configuration.framesPerSecond)

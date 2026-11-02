@@ -17,12 +17,15 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 	@Dependency(\.continuousClock) private var clock
 	private let gateway = RecorderCommandGateway()
 	private let publisher = RecorderStatePublisher()
+	private let metricsSampler = ProcessMetricsSampler()
 	private var http: HTTPAutomationServer?
 	private var listener: NWListener?
 	private var sessions: [UUID: Session] = [:]
 	private var revision: UInt64 = 0
 	private var heartbeat: Task<Void, Never>?
 	private var identity: RemoteIdentity?
+	private let configuredIdentity: RemoteIdentity?
+	public var webSocketPort: UInt16? { listener?.port?.rawValue }
 	private var completedCommands: [(key: CommandKey, result: CommandResult)] = []
 	private var commands: [CommandKey: Task<CommandResult, Never>] = [:]
 	private struct CommandKey: Hashable { var client: UUID; var request: UUID }
@@ -34,12 +37,12 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 		var handshakeTimeout: Task<Void, Never>?
 	}
 
-	public nonisolated init() {}
+	public nonisolated init() { configuredIdentity = nil }
+	nonisolated init(identity: RemoteIdentity) { configuredIdentity = identity }
 
 	public func start() async {
 		guard listener == nil else { return }
-		let id = Self.instanceID()
-		let identity = RemoteIdentity(id: id, name: Host.current().localizedName ?? "ISORecorder", appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0", buildVersion: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1")
+		let identity = configuredIdentity ?? RemoteIdentity(id: Self.instanceID(), name: Host.current().localizedName ?? "ISORecorder", appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0", buildVersion: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1")
 		self.identity = identity
 		do {
 			let http = HTTPAutomationServer(gateway: gateway)
@@ -48,8 +51,10 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 			let parameters = WebSocketChannel.parameters()
 			parameters.acceptLocalOnly = true
 			let listener = try NWListener(using: parameters, on: .any)
+			let (states, stateContinuation) = AsyncStream<NWListener.State>.makeStream()
 			listener.newConnectionHandler = { [weak self] connection in Task { @MainActor in self?.accept(connection) } }
 			listener.stateUpdateHandler = { [weak self] state in
+				stateContinuation.yield(state)
 				Task { @MainActor in
 					guard let self else { return }
 					if case .ready = state, let port = self.listener?.port {
@@ -63,6 +68,12 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 			}
 			self.listener = listener
 			listener.start(queue: .main)
+			for await state in states {
+				if case .ready = state { break }
+				if case let .failed(error) = state { throw error }
+				if case .cancelled = state { throw RemoteProtocolError.disconnected }
+			}
+			stateContinuation.finish()
 			publisher.onSnapshot = { [weak self] snapshot in
 				guard let self else { return }
 				let previous = self.lastBroadcast
@@ -71,7 +82,7 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 				self.broadcast(.update(.init(previous: previous, current: snapshot)))
 			}
 			publisher.onMeters = { [weak self] meters in self?.broadcast(.meters(meters)) }
-			publisher.start(instanceID: id)
+			publisher.start(instanceID: identity.id)
 			let timer = clock.timer(interval: .seconds(15))
 			heartbeat = Task { [weak self] in
 				for await _ in timer {
@@ -198,8 +209,9 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 				}
 			} catch { self?.sessions[id]?.channel.send(.init(.failure(error.localizedDescription))) }
 		}
+		let sampler = metricsSampler
 		sessions[id]?.metrics = Task { [weak self] in
-			for await metrics in ProcessMetricsSampler().samples() {
+			for await metrics in sampler.samples() {
 				guard !Task.isCancelled, let self else { return }
 				self.sessions[id]?.channel.send(.init(.metrics(metrics), revision: self.revision))
 			}

@@ -236,6 +236,14 @@ public struct RemoteState: Sendable {
 	public private(set) var revision: UInt64 = 0
 	public private(set) var needsSnapshot = true
 	public init() {}
+	public mutating func clearMeters() {
+		guard var snapshot else { return }
+		for index in snapshot.sources.indices {
+			snapshot.sources[index].audio = .init()
+		}
+		self.snapshot = snapshot
+	}
+
 	@discardableResult
 	public mutating func receive(_ envelope: RemoteEnvelope) -> Bool {
 		switch envelope.payload {

@@ -1,3 +1,4 @@
+import Foundation
 import ISORecorderProtocol
 import ISORecorderTransport
 import Testing
@@ -21,5 +22,16 @@ import Testing
 		}
 		let rejected = queue.append(.init(.command(.chop))); #expect(!rejected)
 		#expect(queue.messages.count == RemoteOutbox.capacity)
+	}
+
+	@Test func coalescingKeepsChangesForEverySource() {
+		let first = UUID(), second = UUID()
+		var queue = RemoteOutbox()
+		_ = queue.append(.init(.meters([first: .init(levels: [-20])]), revision: 1))
+		_ = queue.append(.init(.meters([second: .init(levels: [-10])]), revision: 1))
+		if case let .meters(meters) = queue.messages.first?.payload {
+			#expect(meters[first]?.levels == [-20])
+			#expect(meters[second]?.levels == [-10])
+		} else { Issue.record("Expected one merged meter event") }
 	}
 }

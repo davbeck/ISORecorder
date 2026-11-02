@@ -17,7 +17,6 @@ public enum RemoteConnectionState: String, Sendable {
 @Observable
 public final class RemoteRecorderModel {
 	@ObservationIgnored @Dependency(\.continuousClock) private var clock
-	@ObservationIgnored @Dependency(\.date) private var date
 	public private(set) var recorders: [DiscoveredRecorder] = []
 	public private(set) var selectedID: UUID?
 	public private(set) var identity: RemoteIdentity?
@@ -46,7 +45,7 @@ public final class RemoteRecorderModel {
 	@ObservationIgnored private var retryAttempt = 0
 	@ObservationIgnored private var logViewCount = 0
 	@ObservationIgnored private var previewNames: [UUID: String] = [:]
-	@ObservationIgnored private var lastMeterUpdate: Date?
+	@ObservationIgnored private var handshakeComplete = false
 
 	public convenience init() {
 		self.init(driver: NetworkRemoteConnectionDriver(), selectedID: UserDefaults.standard.string(forKey: "selectedRecorderID").flatMap(UUID.init(uuidString:)), saveSelection: { UserDefaults.standard.set($0?.uuidString, forKey: "selectedRecorderID") })
@@ -111,12 +110,15 @@ public final class RemoteRecorderModel {
 	}
 
 	private func receive(_ envelope: RemoteEnvelope) {
+		if !handshakeComplete, envelope.kind != "hello" { return }
 		switch envelope.payload {
 		case let .hello(identity):
 			guard identity.id == selectedID, identity.versions.supports(RemoteProtocol.version) else {
 				disconnect(); connectionState = .incompatible; errorMessage = RemoteProtocolError.incompatibleVersion.localizedDescription; return
 			}
 			self.identity = identity
+			handshakeComplete = true
+			logs = []; metrics = nil
 		case .snapshot:
 			guard identity != nil else { return }
 			state.receive(envelope); connectionState = .connected; retryAttempt = 0; errorMessage = nil; connectionTimeout?.cancel()
@@ -126,7 +128,7 @@ public final class RemoteRecorderModel {
 		case .update:
 			if !state.receive(envelope) { send(.requestSnapshot) } else { reconcilePlayers() }
 		case .meters:
-			state.receive(envelope); lastMeterUpdate = date.now
+			state.receive(envelope)
 		case let .response(result):
 			if let id = envelope.requestID { inFlight[id] = nil }
 			if let error = result.error { errorMessage = error }
@@ -177,8 +179,9 @@ public final class RemoteRecorderModel {
 	}
 
 	private func disconnect() {
+		handshakeComplete = false
 		generation = UUID(); reconnectTask?.cancel(); reconnectTask = nil; heartbeatTask?.cancel(); heartbeatTask = nil; connectionTimeout?.cancel(); connectionTimeout = nil
-		driver.disconnect(); players = [:]; previewNames = [:]; inFlight = [:]; connectionState = .disconnected
+		driver.disconnect(); players = [:]; previewNames = [:]; inFlight = [:]; state.clearMeters(); connectionState = .disconnected
 	}
 
 	private func connectionLost(_ error: (any Error)?) {

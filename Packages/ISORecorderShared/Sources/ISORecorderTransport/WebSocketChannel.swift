@@ -8,8 +8,12 @@ public struct RemoteOutbox: Sendable {
 	public private(set) var messages: [RemoteEnvelope] = []
 	public init() {}
 	public mutating func append(_ envelope: RemoteEnvelope) -> Bool {
+		var envelope = envelope
 		if ["meters", "metrics"].contains(envelope.kind), let index = messages.firstIndex(where: { $0.kind == envelope.kind }) {
-			messages.remove(at: index)
+			let previous = messages.remove(at: index)
+			if case let .meters(old) = previous.payload, case let .meters(new) = envelope.payload {
+				envelope.payload = .meters(old.merging(new) { _, newest in newest })
+			}
 		}
 		guard messages.count < Self.capacity else { return false }
 		messages.append(envelope)
@@ -42,8 +46,17 @@ public final class WebSocketChannel {
 		return parameters
 	}
 
-	public convenience init(endpoint: NWEndpoint) {
-		self.init(connection: NWConnection(to: endpoint, using: Self.parameters()))
+	public convenience init(url: URL) {
+		self.init(connection: NWConnection(to: .url(url), using: Self.parameters()))
+	}
+
+	public static func url(host: String, port: UInt16) -> URL? {
+		var components = URLComponents()
+		components.scheme = "ws"
+		components.host = host.contains(":") ? "[\(host)]" : host
+		components.port = Int(port)
+		components.path = "/"
+		return components.url
 	}
 
 	public init(connection: NWConnection) { self.connection = connection }

@@ -35,7 +35,9 @@ public protocol RemoteConnectionDriver: AnyObject {
 public final class NetworkRemoteConnectionDriver: RemoteConnectionDriver {
 	private var browser: NWBrowser?
 	private var channel: WebSocketChannel?
+	private var resolver: BonjourResolver?
 	public init() {}
+	deinit { browser?.cancel() }
 	public func browse(results: @escaping @MainActor @Sendable ([DiscoveredRecorder]) -> Void, failure: @escaping @MainActor @Sendable (any Error) -> Void) {
 		stopBrowsing()
 		let parameters = NWParameters.tcp
@@ -62,7 +64,30 @@ public final class NetworkRemoteConnectionDriver: RemoteConnectionDriver {
 	public func stopBrowsing() { browser?.cancel(); browser = nil }
 	public func connect(to endpoint: NWEndpoint, ready: @escaping @MainActor @Sendable () -> Void, message: @escaping @MainActor @Sendable (RemoteEnvelope) -> Void, closed: @escaping @MainActor @Sendable ((any Error)?) -> Void) {
 		disconnect()
-		let channel = WebSocketChannel(endpoint: endpoint)
+
+		if case let .service(name, type, domain, _) = endpoint {
+			let resolver = BonjourResolver(name: name, type: type, domain: domain) { [weak self] result in
+				guard let self else { return }
+				self.resolver = nil
+				switch result {
+				case let .success(url): self.connectResolved(to: .url(url), ready: ready, message: message, closed: closed)
+				case let .failure(error): closed(error)
+				}
+			}
+			self.resolver = resolver
+			resolver.start()
+		} else { connectResolved(to: endpoint, ready: ready, message: message, closed: closed) }
+	}
+
+	private func connectResolved(to endpoint: NWEndpoint, ready: @escaping @MainActor @Sendable () -> Void, message: @escaping @MainActor @Sendable (RemoteEnvelope) -> Void, closed: @escaping @MainActor @Sendable ((any Error)?) -> Void) {
+		let url: URL?
+		switch endpoint {
+		case let .url(value): url = value
+		case let .hostPort(host, port): url = WebSocketChannel.url(host: "\(host)", port: port.rawValue)
+		default: url = nil
+		}
+		guard let url else { closed(RemoteProtocolError.invalidMessage); return }
+		let channel = WebSocketChannel(url: url)
 		self.channel = channel
 		channel.onReady = ready
 		channel.onMessage = message
@@ -73,9 +98,44 @@ public final class NetworkRemoteConnectionDriver: RemoteConnectionDriver {
 	public func send(_ envelope: RemoteEnvelope) { channel?.send(envelope) }
 	public func heartbeat() { channel?.heartbeat() }
 	public func disconnect() {
+		resolver?.cancel(); resolver = nil
 		let channel = channel
 		self.channel = nil
 		channel?.onClose = nil
 		channel?.close()
+	}
+}
+
+@MainActor
+private final class BonjourResolver: NSObject, @preconcurrency NetServiceDelegate {
+	private let service: NetService
+	private var completion: ((Result<URL, any Error>) -> Void)?
+	init(name: String, type: String, domain: String, completion: @escaping (Result<URL, any Error>) -> Void) {
+		service = NetService(domain: domain, type: type, name: name)
+		self.completion = completion
+		super.init()
+		service.delegate = self
+		service.includesPeerToPeer = true
+	}
+
+	func start() { service.resolve(withTimeout: 10) }
+	func cancel() { completion = nil; service.stop(); service.delegate = nil }
+	func netServiceDidResolveAddress(_ sender: NetService) {
+		guard let host = sender.hostName, let port = UInt16(exactly: sender.port),
+		      let url = WebSocketChannel.url(host: host, port: port)
+		else {
+			finish(.failure(RemoteProtocolError.invalidMessage)); return
+		}
+		finish(.success(url))
+	}
+
+	func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
+		finish(.failure(NSError(domain: "NSNetServicesErrorDomain", code: errorDict["NSNetServicesErrorCode"]?.intValue ?? 0)))
+	}
+
+	private func finish(_ result: Result<URL, any Error>) {
+		let completion = completion
+		cancel()
+		completion?(result)
 	}
 }

@@ -16,6 +16,7 @@
 		1170D4ED2D5D8CE300A97C5F /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4EC2D5D8CE300A97C5F /* Dependencies */; };
 		1170D5532D5DAB3000A97C5F /* Application.Mac.NDI.Recording in Embed NDI Recording */ = {isa = PBXBuildFile; fileRef = 113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
         AA0000010000000000000001 = {isa = PBXBuildFile; productRef = AA0000020000000000000001; };
+        AA0000150000000000000001 = {isa = PBXBuildFile; fileRef = 112856A22CFBC1A300D6E6BA; platformFilter = macos; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,6 +59,7 @@
 			name = "Embed NDI Recording";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+        AA0000100000000000000001 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (AA0000150000000000000001, ); name = "Embed NDI Runtime"; runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -334,15 +336,7 @@
         AA0000070000000000000001 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
-/* Begin PBXShellScriptBuildPhase section */
 
-        AA0000100000000000000001 = {
-            isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = ();
-            inputPaths = ("$(SRCROOT)/bin/embed-remote-ndi", );
-            name = "Embed NDI Runtime"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0;
-            shellPath = /bin/sh; shellScript = "\"$SRCROOT/bin/embed-remote-ndi\"";
-        };
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		1128564C2CFB686800D6E6BA /* Sources */ = {
@@ -677,14 +671,13 @@
         AA0000110000000000000001 = {isa = XCBuildConfiguration; buildSettings = {
                 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
                 ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-                CODE_SIGN_ENTITLEMENTS = ISORemote/ISORemote.entitlements;
+                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = ISORemote/ISORemote.entitlements;
                 CODE_SIGN_STYLE = Automatic;
                 CURRENT_PROJECT_VERSION = 1;
                 ENABLE_HARDENED_RUNTIME = YES;
                 ENABLE_APP_SANDBOX = NO;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_FILE = ISORemote/Info.plist;
-                ENABLE_USER_SCRIPT_SANDBOXING = NO;
                 INFOPLIST_KEY_CFBundleDisplayName = ISORemote;
                 INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ISORemote finds and controls ISORecorder and receives NDI video previews on your local network.";
@@ -703,7 +696,7 @@
                 SWIFT_VERSION = 6.0;
                 TARGETED_DEVICE_FAMILY = "1,2";
                 "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
-                "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOSSimulator'";
+                "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
                 "OTHER_LDFLAGS[sdk=iphone*]" = "$(inherited) -lndi_ios -lc++";
                 "CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
                 LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
@@ -711,14 +704,13 @@
         AA0000120000000000000001 = {isa = XCBuildConfiguration; buildSettings = {
                 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
                 ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-                CODE_SIGN_ENTITLEMENTS = ISORemote/ISORemote.entitlements;
+                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = ISORemote/ISORemote.entitlements;
                 CODE_SIGN_STYLE = Automatic;
                 CURRENT_PROJECT_VERSION = 1;
                 ENABLE_HARDENED_RUNTIME = YES;
                 ENABLE_APP_SANDBOX = NO;
                 GENERATE_INFOPLIST_FILE = YES;
                 INFOPLIST_FILE = ISORemote/Info.plist;
-                ENABLE_USER_SCRIPT_SANDBOXING = NO;
                 INFOPLIST_KEY_CFBundleDisplayName = ISORemote;
                 INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
                 INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ISORemote finds and controls ISORecorder and receives NDI video previews on your local network.";
@@ -737,7 +729,7 @@
                 SWIFT_VERSION = 6.0;
                 TARGETED_DEVICE_FAMILY = "1,2";
                 "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
-                "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOSSimulator'";
+                "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
                 "OTHER_LDFLAGS[sdk=iphone*]" = "$(inherited) -lndi_ios -lc++";
                 "CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
                 LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";

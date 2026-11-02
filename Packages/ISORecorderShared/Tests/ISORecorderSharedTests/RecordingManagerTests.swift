@@ -734,10 +734,12 @@ struct RecordingManagerTests {
 		}
 	}
 
-	@Test
+	@Test(.timeLimit(.minutes(1)))
 	func checksRetentionWhenRecordingStartsAndEveryFiveMinutes() async {
 		let clock = TestClock()
 		let priorities = LockIsolated<[TaskPriority]>([])
+		let calls = AsyncStream<TaskPriority>.makeStream()
+		var iterator = calls.stream.makeAsyncIterator()
 		$configuration.withLock {
 			$0.automaticallyDeleteOldRecordings = true
 		}
@@ -748,6 +750,7 @@ struct RecordingManagerTests {
 			$0.calendar = Calendar(identifier: .gregorian)
 			$0.recordingRetention = RecordingRetention { _, _, _ in
 				priorities.withValue { $0.append(Task.currentPriority) }
+				calls.continuation.yield(Task.currentPriority)
 				return []
 			}
 		} operation: {
@@ -756,10 +759,13 @@ struct RecordingManagerTests {
 			expectNoDifference(priorities.value, [])
 
 			manager.isActive = true
-			await Task.megaYield()
+			let firstCall = await iterator.next(isolation: #isolation)
+			#expect(firstCall == .utility)
 			expectNoDifference(priorities.value, [.utility])
 
 			await clock.advance(by: RecordingManager.recordingRetentionInterval)
+			let secondCall = await iterator.next(isolation: #isolation)
+			#expect(secondCall == .utility)
 			expectNoDifference(priorities.value, [.utility, .utility])
 
 			manager.isActive = false

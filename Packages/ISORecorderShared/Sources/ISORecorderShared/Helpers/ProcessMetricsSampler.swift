@@ -4,9 +4,10 @@ import Foundation
 import ISORecorderProtocol
 
 public struct ProcessMetricsSampler: Sendable {
+	@Dependency(\.continuousClock) private var clock
 	public init() {}
 	public func samples() -> AsyncStream<ProcessMetrics> {
-		@Dependency(\.continuousClock) var clock
+		let clock = clock
 		let (stream, continuation) = AsyncStream<ProcessMetrics>.makeStream(bufferingPolicy: .bufferingNewest(1))
 		let task = Task {
 			let elapsed = elapsedTime(clock: clock)
