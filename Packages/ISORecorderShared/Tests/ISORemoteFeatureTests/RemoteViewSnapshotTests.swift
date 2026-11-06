@@ -31,7 +31,7 @@
 					source.isAvailable = true; source.hasVideo = index < 2; source.hasAudio = true
 					source.status = index == 1 ? .recordingInterrupted : .recording
 					source.duration = 1234
-					source.audio = .init(levels: [-18, -20], peaks: [-6, -8])
+					source.audio = .init(levels: [-18, -140], peaks: [-6, -140])
 					return source
 				}
 				driver.message?(.init(.snapshot(snapshot), revision: 2))

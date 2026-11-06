@@ -65,8 +65,9 @@ is labeled as last known state, has no live meters/previews, and disables contro
 
 ## Local verification
 
-The final full workspace run passes 272 tests (258 recorder tests, 7 protocol/
-transport tests, and 7 remote feature/snapshot tests). The PR format check passes.
+The physical-QA integration build passes 275 workspace tests (261 recorder tests,
+7 protocol/transport tests, and 7 remote feature/snapshot tests). This build includes
+the separate preview state-warning fix in PR #6. The PR format check passes.
 The signed development iOS archive and unsigned native Mac archive both pass
 `bin/verify-remote-archive.swift`.
 
@@ -115,13 +116,13 @@ The execution plan's release definition of done is **not yet verified**:
    signed archive reports `No profiles for co.davidbeck.ISORemote were found`. Complete a signed
    archive with the intended distribution account, export it, and run App Store
    validation. No App Store upload or publication was attempted.
-2. **Physical device support.** A paired iPhone is present with Developer Mode on,
-   but CoreDevice cannot mount its developer disk image (`ddiServicesAvailable` is
-   false). Refreshing installed DDIs leaves the same set and does not fix mounting.
-   Resolve that Xcode/device issue before checking discovery, video, backgrounding,
-   and reconnection on the phone. An iPad must also be included in physical QA. The simulator build passes for the
-   SDK’s x86_64 slice, but installed runtimes support only arm64, so local simulator
-   execution cannot cover the iPhone/iPad UI matrix.
+2. **Physical device support.** The DDI issue is resolved. Development-signed builds
+   run on the attached iPhone 13 Pro and iPad Pro (12.9-inch, sixth generation), both
+   on OS 27.0.1. Discovery, direct/proxy previews, controls, rotation, foreground
+   restoration, and recorder restart recovery pass. See the
+   [physical QA report](ISORemote-Hardware-QA-2026-11-05.md) for the tested matrix
+   and limits. Installed simulator runtimes remain arm64-only while the NDI
+   simulator library is x86_64-only.
 3. **NDI distribution terms.** Review the installed NDI 6.3.2 license before release.
    Its Product definition excludes certain restricted/embedded platforms and names
    iOS; obtain NDI confirmation for the intended App Store distribution. The SDK
@@ -129,17 +130,22 @@ The execution plan's release definition of done is **not yet verified**:
    each developer/CI machine installs its own SDK. No SDK binary is in Git.
    See [NDI licensing](https://docs.ndi.video/all/developing-with-ndi/sdk/licensing)
    and [distribution requirements](https://docs.ndi.video/all/developing-with-ndi/sdk/software-distribution).
-4. **Recording soak.** Unit/integration tests establish subscriber independence and
-   bounded preview work. They do not substitute for a sustained recording on the
-   deployment capture devices. Compare CPU, footprint, network traffic, source gaps,
-   writer drops, and finalized media with previews disconnected and connected from
-   multiple physical remotes. Run media validation after capture.
-5. **Platform accessibility and layouts.** Complete physical iPhone/iPad rotation,
-   multitasking, VoiceOver, increased contrast, reduced motion, and keyboard-only
-   Mac QA. Mac launch and dashboard snapshots cover the local checks above.
+4. **Recording soak: failed.** Hardware QA exercised the attached USB capture device
+   and Friday's NDI output with three physical/native remotes. USB movie writing
+   failed twice with AVFoundation `-11800` / VideoToolbox `-12905` during the
+   no-remote-preview baseline. Partial movies were retained. Source gaps and an
+   approximately 17-second NDI audio/video duration mismatch also require
+   investigation. The report includes resource samples and media checks. These
+   recording findings have not been attributed to a particular change or patched
+   speculatively.
+5. **Platform accessibility and layouts.** Physical portrait/landscape layouts,
+   iPhone light/dark appearance, and native Mac accessibility labels were checked.
+   Full VoiceOver, larger text, increased contrast, reduced motion, iPad multitasking,
+   and keyboard-only Mac QA remain unverified.
 
 `bin/verify-remote-archive.swift <archive-path>` checks discovery declarations,
-privacy/notice resources, the Mac runtime, and the absence of a Mac runtime in iOS.
+privacy/notice resources, the Mac runtime, the absence of a Mac runtime in iOS,
+and a fully opaque compiled accent color.
 It rejects the earlier iOS archive that reproduced an incorrect runtime embedding;
 the corrected iOS archive passes.
 
