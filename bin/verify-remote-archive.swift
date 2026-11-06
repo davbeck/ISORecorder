@@ -39,6 +39,21 @@ func verify(_ archive: URL) throws -> String {
 			throw ArchiveFailure(message: "The app is missing \(name).")
 		}
 	}
+	let assetInfo = Process()
+	assetInfo.executableURL = URL(filePath: "/usr/bin/assetutil")
+	assetInfo.arguments = ["--info", resources.appending(path: "Assets.car").path]
+	let output = Pipe()
+	assetInfo.standardOutput = output
+	try assetInfo.run()
+	let data = output.fileHandleForReading.readDataToEndOfFile()
+	assetInfo.waitUntilExit()
+	guard assetInfo.terminationStatus == 0,
+	      let assets = try JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+	else { throw ArchiveFailure(message: "The app’s compiled assets could not be inspected.") }
+	let accents = assets.filter { $0["AssetType"] as? String == "Color" && $0["Name"] as? String == "AccentColor" }
+	guard !accents.isEmpty, accents.allSatisfy({ ($0["Color components"] as? [Double])?.last == 1 }) else {
+		throw ArchiveFailure(message: "The app’s accent color must be fully opaque so controls remain visible.")
+	}
 	return platform
 }
 

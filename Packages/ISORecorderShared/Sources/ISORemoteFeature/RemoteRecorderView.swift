@@ -170,7 +170,10 @@ private struct RemoteSourceTile: View {
 				HStack {
 					Text("\(index + 1)").font(.caption2).foregroundStyle(.secondary)
 					ProgressView(value: Double(max(-60, min(0, source.audio.levels[index] ?? -60)) + 60), total: 60).tint(.green)
-					Text(source.audio.peaks.indices.contains(index) ? source.audio.peaks[index].map { String(format: "%.0f", $0) } ?? "—" : "—").font(.caption2).monospacedDigit().frame(width: 25)
+					Text(source.audio.peaks.indices.contains(index) ? source.audio.peaks[index].map { String(format: "%.0f", $0) } ?? "—" : "—")
+						.font(.caption2).monospacedDigit()
+						.fixedSize(horizontal: true, vertical: false)
+						.frame(minWidth: 25, alignment: .trailing)
 				}.accessibilityLabel("\(source.name) audio channel \(index + 1)")
 			}
 		}
