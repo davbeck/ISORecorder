@@ -124,18 +124,26 @@ struct StreamSessionSynchronizationTests {
 		expectNoDifference(fast.map(\.lastPathComponent), slow.map(\.lastPathComponent))
 	}
 
-	@Test
-	func audioCrossingTheStartIsTrimmed() async throws {
+	@Test(arguments: [2, 4, 8], [AudioEncodingConfig.Format.pcm, .aac(bitrate: 128_000)])
+	func audioCrossingTheStartIsTrimmed(channels: Int, format: AudioEncodingConfig.Format) async throws {
 		let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 		defer { try? FileManager.default.removeItem(at: directory) }
 		let writer = try AudioWriterSession(
 			startTime: CMTime(seconds: 1.05, preferredTimescale: 48000), name: "Trim",
-			sampleRate: 48000, numberOfChannels: 2, encodingConfig: AudioEncodingConfig(format: .pcm), recordingDirectory: directory,
+			sampleRate: 48000, numberOfChannels: channels, encodingConfig: AudioEncodingConfig(format: format), recordingDirectory: directory,
 		)
-		try await writer.appendAudio(#require(TestAudioFrame(presentationTime: CMTime(seconds: 1, preferredTimescale: 48000), durationMs: 100).sampleBuffer))
+		try await writer.appendAudio(#require(TestAudioFrame(presentationTime: CMTime(seconds: 1, preferredTimescale: 48000), numberOfChannels: channels, durationMs: 100).sampleBuffer))
 		try await writer.finish(at: CMTime(seconds: 1.1, preferredTimescale: 48000))
 		let samples = try await decodeAudio(writer.outputURL)
-		expectNoDifference(samples.count / 2, 2400)
+		switch format {
+		case .pcm:
+			expectNoDifference(samples.count / channels, 2400)
+		case .aac:
+			let result = try await FFprobeValidator().probe(writer.outputURL)
+			#expect(result.streams.first?.channels == 2)
+			#expect(result.streams.first?.codecName == "aac")
+			#expect(samples.contains { abs($0) > 0.1 })
+		}
 	}
 
 	@Test
