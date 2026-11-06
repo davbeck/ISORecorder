@@ -76,7 +76,17 @@ struct RecordingVideoConverterTests {
 		}
 		for index in 0 ..< 6 {
 			let frame = TestVideoFrame(presentationTime: CMTime(value: Int64(30 + index), timescale: 30), resolution: size, pixelFormat: kCVPixelFormatType_422YpCbCr8)
-			try await appendVideo(#require(frame.sampleBuffer))
+			let sample = try #require(frame.sampleBuffer)
+			let image = try #require(sample.imageBuffer)
+			CVPixelBufferLockBaseAddress(image, [])
+			let base = CVPixelBufferGetBaseAddress(image)!.assumingMemoryBound(to: UInt8.self)
+			for y in 0 ..< 90 {
+				for x in 0 ..< 160 {
+					base[y * CVPixelBufferGetBytesPerRow(image) + x * 2 + 1] = UInt8(32 + index * 24)
+				}
+			}
+			CVPixelBufferUnlockBaseAddress(image, [])
+			try await appendVideo(sample)
 		}
 		try await writer.finish(at: CMTime(value: 36, timescale: 30))
 		let probe = try await FFprobeValidator().probe(writer.outputURL)
@@ -85,7 +95,23 @@ struct RecordingVideoConverterTests {
 		expectNoDifference(video.width, 160)
 		expectNoDifference(video.height, 90)
 		#expect(try abs(#require(probe.duration) - 0.2) < 0.05)
-		let image = try await AVAssetImageGenerator(asset: AVURLAsset(url: writer.outputURL)).image(at: .zero)
-		expectNoDifference(image.image.width, 160)
+		let generator = AVAssetImageGenerator(asset: AVURLAsset(url: writer.outputURL))
+		generator.requestedTimeToleranceBefore = .zero
+		generator.requestedTimeToleranceAfter = .zero
+		let first = try await generator.image(at: .zero)
+		let last = try await generator.image(at: CMTime(value: 5, timescale: 30))
+		expectNoDifference(first.image.width, 160)
+		// Encoders retain earlier pool buffers while later frames are converted.
+		// Both ends must retain their own picture, rather than the latest one.
+		#expect(try redComponent(last.image) - redComponent(first.image) > 100)
+	}
+
+	private func redComponent(_ image: CGImage) throws -> Int {
+		var pixel = [UInt8](repeating: 0, count: 4)
+		try pixel.withUnsafeMutableBytes { bytes in
+			let context = try #require(CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+			context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+		}
+		return Int(pixel[0])
 	}
 }
