@@ -6,9 +6,11 @@ NDI audio timing mismatch remain unresolved. Keep PR #4 in draft.
 
 ## Build and environment
 
-- Rebased PR #4 onto `725a4cc`, which contains the merged audio crash fix, PR #5.
-- Hardware integration starts at `3f65926`: the rebased feature plus the separate
-  preview state-warning fix, PR #6. UI fixes are in `e6bfbd9` (PR #4: `54703f8`).
+- PR #4 is rebased onto `0286f12`, including the merged audio crash fix (PR #5)
+  and preview state-warning fix (PR #6).
+- Physical sessions used the integration build at `3f65926`, with UI fixes at
+  `e6bfbd9`. It contains the same product changes as the final rebased branch;
+  the final additional change fixes the dashboard snapshot fixture's display scale.
 - Mac: macOS 26.6.2, build 25G83; Xcode 27.2. Both Mac apps run natively.
 - iPhone 13 Pro and iPad Pro 12.9-inch (sixth generation): OS 27.0.1, development
   signed device builds. The paired iPhone 16 Pro was not used.
@@ -56,7 +58,9 @@ show the Save/Cancel controls before and after the fix.
 Silent audio peaks (`-140`) wrapped inside a 25-point frame. The label now takes
 its natural width with a 25-point minimum and trailing alignment. Physical devices
 show one-line values; all three native dashboard snapshots now include a silent
-channel and pass in normal comparison mode after recording/reviewing the fixtures.
+channel. The snapshot window now fixes its backing scale at 2 to match its bitmap;
+otherwise font rasterization changed with the desktop display. The reviewed
+fixtures pass normal comparison after this change.
 
 PR #6 moves preview resolution publication out of layer rendering. Its native
 regression reproduces three SwiftUI state-update warnings before the change and
@@ -117,11 +121,17 @@ are indicative observations, not a controlled performance benchmark or soak pass
 
 ## Automated verification and remaining gates
 
-The integrated build passes **275 workspace tests** (261 recorder, 7 protocol/
-transport, 7 remote feature/snapshot), including the separate PR #6 warning test.
+The final branch, rebased onto `0286f12`, passes **275 workspace tests** (261
+recorder, 7 protocol/transport, 7 remote feature/snapshot), including the merged
+PR #6 warning test. Dashboard snapshots pass both a focused comparison and this
+full workspace run, with the fixed window backing scale and record mode off.
 Development-signed physical iOS and native Mac builds pass. Formatting and diff
 whitespace checks pass. Compiled-asset checks reject the reproduced invisible
 color and accept the corrected assets.
+
+QA apps on both mobile devices were returned to Home. Both Mac QA apps were quit,
+their listening ports released, and the Mac remote's original empty recorder
+selection restored. Test recordings and diagnostics were retained.
 
 Before release, investigate/retest the writer failures, NDI timing mismatch, and
 source gaps. Full VoiceOver, larger text, increased contrast, reduced motion,

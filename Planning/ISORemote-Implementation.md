@@ -65,9 +65,10 @@ is labeled as last known state, has no live meters/previews, and disables contro
 
 ## Local verification
 
-The physical-QA integration build passes 275 workspace tests (261 recorder tests,
-7 protocol/transport tests, and 7 remote feature/snapshot tests). This build includes
-the separate preview state-warning fix in PR #6. The PR format check passes.
+The final branch rebased onto `0286f12` passes 275 workspace tests (261 recorder
+tests, 7 protocol/transport tests, and 7 remote feature/snapshot tests), including
+the merged preview state-warning regression from PR #6. Dashboard fixtures use a
+fixed window backing scale and pass normal comparison. The PR format check passes.
 The signed development iOS archive and unsigned native Mac archive both pass
 `bin/verify-remote-archive.swift`.
 
