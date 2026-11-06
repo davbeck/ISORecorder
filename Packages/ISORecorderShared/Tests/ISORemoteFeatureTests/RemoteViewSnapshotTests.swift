@@ -39,7 +39,7 @@
 				let view = RemoteFixedScaleHostingView(rootView: RemoteRecorderView(model: model).dashboard.frame(width: size.width, height: size.height).background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, dark ? .dark : .light).environment(\.locale, Locale(identifier: "en_US")))
 				view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
 				view.frame = CGRect(origin: .zero, size: size)
-				let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+				let window = RemoteFixedScaleWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
 				window.isReleasedWhenClosed = false
 				window.contentView = view
 				window.orderFront(nil)
@@ -51,6 +51,12 @@
 				model.setForeground(false)
 			}
 		}
+	}
+
+	@MainActor
+	private final class RemoteFixedScaleWindow: NSWindow {
+		// Keep SwiftUI's display scale consistent with the bitmap on every desktop display.
+		override var backingScaleFactor: CGFloat { 2 }
 	}
 
 	@MainActor
