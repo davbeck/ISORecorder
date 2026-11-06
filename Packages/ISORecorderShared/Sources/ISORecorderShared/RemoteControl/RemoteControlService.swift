@@ -13,7 +13,7 @@ public protocol RemoteControlServerProtocol: Sendable {
 
 @MainActor
 public final class RemoteControlService: RemoteControlServerProtocol {
-	public nonisolated let port: UInt16 = RemoteProtocol.httpPort
+	public nonisolated let port: UInt16
 	@Dependency(\.continuousClock) private var clock
 	private let gateway = RecorderCommandGateway()
 	private let publisher = RecorderStatePublisher()
@@ -25,6 +25,7 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 	private var heartbeat: Task<Void, Never>?
 	private var identity: RemoteIdentity?
 	private let configuredIdentity: RemoteIdentity?
+	private let makeWebSocketListener: @MainActor @Sendable (NWParameters) throws -> NWListener
 	public var webSocketPort: UInt16? { listener?.port?.rawValue }
 	private var completedCommands: [(key: CommandKey, result: CommandResult)] = []
 	private var commands: [CommandKey: Task<CommandResult, Never>] = [:]
@@ -37,32 +38,48 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 		var handshakeTimeout: Task<Void, Never>?
 	}
 
-	public nonisolated init() { configuredIdentity = nil }
-	nonisolated init(identity: RemoteIdentity) { configuredIdentity = identity }
+	public convenience nonisolated init() { self.init(identity: nil) }
+	nonisolated init(
+		identity: RemoteIdentity?,
+		httpPort: UInt16 = RemoteProtocol.httpPort,
+		makeWebSocketListener: @escaping @MainActor @Sendable (NWParameters) throws -> NWListener = { try NWListener(using: $0, on: .any) },
+	) {
+		configuredIdentity = identity
+		port = httpPort
+		self.makeWebSocketListener = makeWebSocketListener
+	}
 
 	public func start() async {
+		if http == nil {
+			let http = HTTPAutomationServer(gateway: gateway, port: port)
+			do {
+				try await http.start()
+				self.http = http
+			} catch {
+				log.error("Couldn’t start HTTP automation", error)
+				http.stop()
+			}
+		}
 		guard listener == nil else { return }
 		let identity = configuredIdentity ?? RemoteIdentity(id: Self.instanceID(), name: Host.current().localizedName ?? "ISORecorder", appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0", buildVersion: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1")
 		self.identity = identity
 		do {
-			let http = HTTPAutomationServer(gateway: gateway)
-			try await http.start()
-			self.http = http
 			let parameters = WebSocketChannel.parameters()
 			parameters.acceptLocalOnly = true
-			let listener = try NWListener(using: parameters, on: .any)
+			let listener = try makeWebSocketListener(parameters)
 			let (states, stateContinuation) = AsyncStream<NWListener.State>.makeStream()
+			defer { stateContinuation.finish() }
 			listener.newConnectionHandler = { [weak self] connection in Task { @MainActor in self?.accept(connection) } }
-			listener.stateUpdateHandler = { [weak self] state in
+			listener.stateUpdateHandler = { [weak self, weak listener] state in
 				stateContinuation.yield(state)
 				Task { @MainActor in
-					guard let self else { return }
-					if case .ready = state, let port = self.listener?.port {
+					guard let self, let listener, self.listener === listener else { return }
+					if case .ready = state, let port = listener.port {
 						self.advertise(identity, port: port)
 						log.info("Remote WebSocket listening on \(port)")
 					} else if case let .failed(error) = state {
 						log.error("Remote WebSocket listener", error)
-						await self.stop()
+						self.stopWebSocket()
 					}
 				}
 			}
@@ -73,7 +90,6 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 				if case let .failed(error) = state { throw error }
 				if case .cancelled = state { throw RemoteProtocolError.disconnected }
 			}
-			stateContinuation.finish()
 			publisher.onSnapshot = { [weak self] snapshot in
 				guard let self else { return }
 				let previous = self.lastBroadcast
@@ -93,21 +109,25 @@ public final class RemoteControlService: RemoteControlServerProtocol {
 				}
 			}
 		} catch {
-			log.error("Couldn’t start remote control service", error)
-			await stop()
+			log.error("Couldn’t start remote WebSocket", error)
+			stopWebSocket()
 		}
 	}
 
 	private var lastBroadcast = RecorderSnapshot()
 
 	public func stop() async {
+		stopWebSocket()
+		http?.stop(); http = nil
+	}
+
+	private func stopWebSocket() {
 		heartbeat?.cancel(); heartbeat = nil
 		listener?.cancel(); listener = nil
 		for session in Array(sessions.values) {
 			session.channel.close()
 		}
 		sessions = [:]; publisher.stop()
-		http?.stop(); http = nil
 	}
 
 	private static func instanceID() -> UUID {

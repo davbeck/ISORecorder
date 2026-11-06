@@ -6,11 +6,16 @@ import Network
 final class HTTPAutomationServer {
 	private var server: HTTPServer?
 	private let gateway: RecorderCommandGateway
-	init(gateway: RecorderCommandGateway) { self.gateway = gateway }
+	private let port: NWEndpoint.Port
+	init(gateway: RecorderCommandGateway, port: UInt16) {
+		self.gateway = gateway
+		self.port = NWEndpoint.Port(rawValue: port)!
+	}
+
 	func start() async throws {
 		guard server == nil else { return }
 		let gateway = gateway
-		let server = try HTTPServer(port: 8765, queue: .main) { request, response in
+		let server = try HTTPServer(port: port, queue: .main) { request, response in
 			Task {
 				let result = await gateway.automation(method: request.method.rawValue, path: request.url)
 				if result.status == 404 { response.writeHead(status: .notFound) }
