@@ -13,15 +13,20 @@ struct SourcesView: View {
 	var isRecording: Bool
 
 	var body: some View {
-		ScrollView {
-			LazyVGrid(
-				columns: [
-					GridItem(.adaptive(minimum: 350, maximum: 800), spacing: 20, alignment: .top),
-				],
-				spacing: 20,
-			) {
-				ForEach(sources) { source in
-					SourceView(source: source, isRecording: isRecording)
+		GeometryReader { geometry in
+			let columnCount = max(1, min(sources.count, Int((geometry.size.width + 20) / (350 + 20))))
+
+			ScrollView {
+				LazyVGrid(
+					columns: Array(
+						repeating: GridItem(.flexible(minimum: 0, maximum: 1500), spacing: 20, alignment: .top),
+						count: columnCount,
+					),
+					spacing: 20,
+				) {
+					ForEach(sources) { source in
+						SourceView(source: source, isRecording: isRecording)
+					}
 				}
 			}
 		}
