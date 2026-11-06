@@ -146,6 +146,45 @@ struct StreamSessionSynchronizationTests {
 		}
 	}
 
+	@Test(arguments: [RecordingOutputMode.separateFiles, .combinedAudioVideo])
+	func cachedNDIStartupFrameDoesNotLengthenRecordedAudio(mode: RecordingOutputMode) async throws {
+		let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		defer { try? FileManager.default.removeItem(at: directory) }
+		let instant = RecordingInstant(date: Date(timeIntervalSince1970: 1000), hostTime: CMTime(seconds: 20, preferredTimescale: 48000))
+		let clock = FrameSourceClock()
+		clock.observe(CMTime(seconds: 100, preferredTimescale: 48000), media: .video, at: instant.hostTime)
+		// The live stream is 17 seconds ahead of the cached initial picture.
+		let liveTime = CMTime(seconds: 117, preferredTimescale: 48000)
+		clock.observe(liveTime, media: .audio, at: instant.hostTime)
+		clock.observe(liveTime, media: .video, at: instant.hostTime)
+		let source = MockFrameSource(hasAudio: true, hasVideo: true, presentationTime: { clock.presentationTime(forHostTime: $0) })
+		let session = StreamSession(
+			connectionID: .ndi(name: "Cached startup"), frameSource: source, activeItem: "Cached startup",
+			videoEncodingConfig: VideoEncodingConfig(codec: .h264), audioEncodingConfig: AudioEncodingConfig(),
+			recordingOutputMode: mode, recordingDirectory: directory,
+		)
+		await session.start(at: instant)
+		for offset in [0, 1, 2] {
+			let time = liveTime + CMTime(seconds: Double(offset), preferredTimescale: 48000)
+			source.send(.video(TestVideoFrame(presentationTime: time, resolution: CGSize(width: 160, height: 90))))
+			source.send(.audio(TestAudioFrame(presentationTime: time, numberOfChannels: 8)))
+		}
+		await session.stop(at: RecordingInstant(date: instant.date.addingTimeInterval(3), hostTime: instant.hostTime + CMTime(seconds: 3, preferredTimescale: 48000)))
+		let movies = try outputFiles(in: directory, extension: "mov")
+		expectNoDifference(movies.count, 1)
+		let audioURL: URL
+		if mode == .separateFiles {
+			let audioFiles = try outputFiles(in: directory, extension: "m4a")
+			expectNoDifference(audioFiles.count, 1)
+			audioURL = try #require(audioFiles.first)
+		} else {
+			audioURL = try #require(movies.first)
+		}
+		let audio = try await decodeAudio(audioURL)
+		#expect(abs(Double(audio.count / 2) / 48000 - 3) < 0.1)
+		#expect(rms(audio, in: 0.003 ..< 0.015) > 0.1)
+	}
+
 	@Test
 	func audioTimestampJitterDoesNotAccumulateSamples() async throws {
 		let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
