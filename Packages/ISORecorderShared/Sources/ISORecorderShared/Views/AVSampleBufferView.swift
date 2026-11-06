@@ -26,7 +26,6 @@ struct AVSampleBufferView: View {
 		AVSampleBufferLayer(
 			sourceID: frameSource.id,
 			latestFrame: model.latestFrame,
-			resolution: $resolution,
 			videoGravity: videoGravity,
 		)
 		.task(id: frameSource.id) {
@@ -41,6 +40,9 @@ struct AVSampleBufferView: View {
 		let frames = await frameSource.frames(bufferingPolicy: .lowLatency)
 		for await delivery in frames {
 			guard !Task.isCancelled else { return }
+			if case let .video(frame) = delivery.frame, resolution != frame.resolution {
+				resolution = frame.resolution
+			}
 			model.receive(delivery, from: sourceID)
 		}
 	}
@@ -75,20 +77,12 @@ struct AVSampleBufferView: View {
 		var layer: AVSampleBufferDisplayLayer?
 		var sourceID: ConnectionID?
 		var displayedFrameSequence: UInt64?
-		var resolution: Binding<CGSize?>
-
-		init(resolution: Binding<CGSize?>) {
-			self.resolution = resolution
-		}
 
 		func update(
 			layer: AVSampleBufferDisplayLayer,
 			sourceID: ConnectionID,
 			latestFrame: LatestFrame?,
-			resolution: Binding<CGSize?>,
 		) {
-			self.resolution = resolution
-
 			if layer !== self.layer || sourceID != self.sourceID {
 				if let previousLayer = self.layer, previousLayer !== layer {
 					self.reset(layer: previousLayer)
@@ -130,10 +124,6 @@ struct AVSampleBufferView: View {
 				return false
 			}
 
-			if self.resolution.wrappedValue != latestFrame.frame.resolution {
-				self.resolution.wrappedValue = latestFrame.frame.resolution
-			}
-
 			renderer.enqueue(displaySampleBuffer)
 			self.displayedFrameSequence = latestFrame.sequence
 
@@ -160,7 +150,6 @@ struct AVSampleBufferView: View {
 private struct AVSampleBufferLayer: CALayerRepresentable {
 	var sourceID: ConnectionID
 	var latestFrame: AVSampleBufferView.LatestFrame?
-	@Binding var resolution: CGSize?
 	var videoGravity: AVLayerVideoGravity
 
 	func makeCALayer(context: Context) -> AVSampleBufferDisplayLayer {
@@ -173,7 +162,6 @@ private struct AVSampleBufferLayer: CALayerRepresentable {
 			layer: layer,
 			sourceID: sourceID,
 			latestFrame: latestFrame,
-			resolution: $resolution,
 		)
 	}
 
@@ -182,7 +170,7 @@ private struct AVSampleBufferLayer: CALayerRepresentable {
 	}
 
 	func makeCoordinator() -> AVSampleBufferView.Coordinator {
-		AVSampleBufferView.Coordinator(resolution: $resolution)
+		AVSampleBufferView.Coordinator()
 	}
 }
 
