@@ -17,6 +17,8 @@ private final class ISORecorderAppDelegate: NSObject, NSApplicationDelegate {
 
 		terminationTask = Task { [manager] in
 			await manager.stop()
+			@Dependency(\.remoteControlServer) var remote
+			await remote.stop()
 			sender.reply(toApplicationShouldTerminate: true)
 		}
 		return .terminateLater
@@ -68,6 +70,9 @@ struct ISORecorderApp: App {
 			WindowPlacement(.center, size: CGSize(width: 1024, height: 600))
 		}
 		.commands {
+			CommandGroup(after: .windowArrangement) {
+				Button("Show Logs") { openWindow(id: "logs") }.keyboardShortcut("l", modifiers: [.command, .shift])
+			}
 			CommandGroup(replacing: .appTermination) {
 				Button("Quit ISORecorder") {
 					quit()
@@ -77,11 +82,16 @@ struct ISORecorderApp: App {
 			}
 		}
 
+		Window("ISORecorder Logs", id: "logs") { RecorderLogsView() }
+			.defaultSize(width: 900, height: 550)
+
 		MenuBarExtra {
 			Section {
 				Button("Open ISO Recorder") {
 					openWindow(id: "main")
 				}
+
+				Button("Show Logs") { openWindow(id: "logs") }
 
 				Button("Open Recordings Directory") {
 					NSWorkspace.shared.selectFile(

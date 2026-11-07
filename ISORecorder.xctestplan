@@ -46,6 +46,20 @@
         "identifier" : "1128566A2CFB686A00D6E6BA",
         "name" : "ISORecorderUITests"
       }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/ISORecorderShared",
+        "identifier" : "ISORecorderProtocolTests",
+        "name" : "ISORecorderProtocolTests"
+      }
+    },
+    {
+      "target" : {
+        "containerPath" : "container:Packages\/ISORecorderShared",
+        "identifier" : "ISORemoteFeatureTests",
+        "name" : "ISORemoteFeatureTests"
+      }
     }
   ],
   "version" : 1

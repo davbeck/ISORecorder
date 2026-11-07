@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "configurations": [
+    {
+      "id": "A08CDD23-C874-4740-B33B-E9F0E1E07EB1",
+      "name": "Tests",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {},
+  "testTargets": [
+    {
+      "target": {
+        "containerPath": "container:Packages/ISORecorderShared",
+        "identifier": "ISORecorderProtocolTests",
+        "name": "ISORecorderProtocolTests"
+      }
+    },
+    {
+      "target": {
+        "containerPath": "container:Packages/ISORecorderShared",
+        "identifier": "ISORemoteFeatureTests",
+        "name": "ISORemoteFeatureTests"
+      }
+    }
+  ]
+}
