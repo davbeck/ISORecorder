@@ -18,13 +18,20 @@ final class FrameSourceClock: Sendable {
 
 	func observe(_ time: CMTime, media: FrameSourceDrop.Media, at hostTime: CMTime) {
 		state.withLock { state in
+			let threshold = CMTime(seconds: 1, preferredTimescale: 600)
+			// A receiver may deliver an old cached picture before live media. Move
+			// the anchor forward when the source jumps ahead of elapsed host time;
+			// delayed delivery and ordinary outages must keep their original clock.
+			let jumpedForward = state.anchor.map {
+				time - ($0.sourceTime + (hostTime - $0.hostTime)) >= threshold
+			} ?? false
 			let previous: CMTime?
 			switch media {
 			case .audio: previous = state.audioTime
 			case .video: previous = state.videoTime
 			case .boundary: return
 			}
-			if state.anchor == nil || previous.map({ $0 - time >= CMTime(seconds: 1, preferredTimescale: 600) }) == true {
+			if state.anchor == nil || jumpedForward || previous.map({ $0 - time >= threshold }) == true {
 				state = State(anchor: Anchor(sourceTime: time, hostTime: hostTime))
 			}
 			switch media {

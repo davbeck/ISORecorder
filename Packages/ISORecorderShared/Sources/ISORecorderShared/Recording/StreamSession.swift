@@ -359,7 +359,7 @@ public actor StreamSession {
 		isDrainingForStop = false
 		reachedStopBoundary = false
 		lifecycle = .stopped
-		log.info("Stream session stopped (source: \(connectionID), finalization failures: \(info.finalizationFailureCount), interrupted: \(info.wasInterrupted))")
+		log.info("Stream session stopped (source: \(connectionID), finalization failures: \(info.finalizationFailureCount), interrupted: \(info.wasInterrupted), dropped audio/video: \(info.droppedAudioFrameCount)/\(info.droppedVideoFrameCount), audio/video gaps: \(info.hasAudioGaps)/\(info.hasVideoGaps))")
 	}
 
 	private func drainFrameQueueBeforeStop() async -> Bool {

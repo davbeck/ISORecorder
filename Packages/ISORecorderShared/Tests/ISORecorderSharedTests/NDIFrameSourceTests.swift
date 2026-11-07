@@ -35,7 +35,7 @@ struct NDIFrameSourceTests {
 		let drops = Mutex<[FrameSourceDrop]>([])
 
 		let frames = await source.frames(
-			bufferingPolicy: .recording,
+			bufferingPolicy: .lowLatency,
 			onDrop: { drop in
 				drops.withLock { $0.append(drop) }
 			},
@@ -64,6 +64,35 @@ struct NDIFrameSourceTests {
 				replacementSequence: 1,
 			),
 		])
+	}
+
+	@Test
+	func recordingBridgePreservesQueuedBoundaries() async throws {
+		let ids = [UUID(), UUID(), UUID()]
+		let policies = Mutex<[NDIFrameBufferingPolicy]>([])
+		let source = NDIFrameSource(
+			player: NDIPlayer(name: "Recording"),
+			registerFrames: { policy, including, onDroppedFrame in
+				policies.withLock { $0.append(policy) }
+				let (stream, continuation) = AsyncStream<NDIReceivedFrame>.makeStream(bufferingPolicy: policy.asyncStreamPolicy)
+				for id in ids {
+					let frame = NDIReceivedFrame.marker(NDIFrameMarker(id: id))
+					if including(frame), case let .dropped(dropped) = continuation.yield(frame) {
+						onDroppedFrame?(dropped)
+					}
+				}
+				continuation.finish()
+				return stream
+			},
+			synchronizeRegisteredFrameDelivery: {},
+		)
+		let frames = await source.frames(bufferingPolicy: .recording, onDrop: nil)
+		var received: [UUID] = []
+		for await delivery in frames {
+			if case let .boundary(id) = delivery.frame { received.append(id) }
+		}
+		expectNoDifference(policies.withLock { $0 }, [.bufferingNewest(240)])
+		expectNoDifference(received, ids)
 	}
 
 	@Test

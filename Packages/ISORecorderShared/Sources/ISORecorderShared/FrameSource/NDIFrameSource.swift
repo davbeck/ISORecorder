@@ -59,7 +59,7 @@ struct NDIFrameSource: BufferedFrameSource {
 		let upstreamDropSequencer = NDIUpstreamDropSequencer()
 		let sourceClock = sourceClock
 		let upstreamFrames = await registerFrames(
-			.lowLatency,
+			bufferingPolicy.ndiPolicy,
 			{ frame in
 				// Observe before buffering so encoder/preview delays do not move the clock.
 				switch frame {
@@ -120,6 +120,14 @@ struct NDIFrameSource: BufferedFrameSource {
 
 	var hasVideo: Bool {
 		true
+	}
+}
+
+private extension FrameBufferingPolicy {
+	var ndiPolicy: NDIFrameBufferingPolicy {
+		switch self {
+		case let .bufferingNewest(limit): .bufferingNewest(limit)
+		}
 	}
 }
 

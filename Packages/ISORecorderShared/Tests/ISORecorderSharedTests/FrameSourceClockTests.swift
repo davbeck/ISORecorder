@@ -36,6 +36,15 @@ struct FrameSourceClockTests {
 		expectNoDifference(clock.presentationTime(forHostTime: time(106)), time(1))
 	}
 
+	@Test(arguments: [FrameSourceDrop.Media.audio, .video])
+	func cachedFirstVideoDoesNotAnchorLiveMediaInThePast(media: FrameSourceDrop.Media) {
+		let clock = FrameSourceClock()
+		// NDI can deliver a cached picture immediately before its live stream.
+		clock.observe(CMTime(value: 535_000, timescale: 100), media: .video, at: CMTime(value: 10000, timescale: 100))
+		clock.observe(CMTime(value: 537_745, timescale: 100), media: media, at: CMTime(value: 10001, timescale: 100))
+		expectNoDifference(clock.presentationTime(forHostTime: CMTime(value: 10100, timescale: 100)), CMTime(value: 537_844, timescale: 100))
+	}
+
 	private func time(_ seconds: Double) -> CMTime {
 		CMTime(seconds: seconds, preferredTimescale: 10_000_000)
 	}
