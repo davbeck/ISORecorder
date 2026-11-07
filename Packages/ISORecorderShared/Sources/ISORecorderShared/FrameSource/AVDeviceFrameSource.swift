@@ -1,4 +1,6 @@
 import AVFoundation
+import CoreMedia
+import CoreVideo
 import Foundation
 import Synchronization
 
@@ -159,7 +161,7 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 				self.formatConfig = formatConfig
 				if let activeVideoDevice = self.activeVideoDevice {
 					do {
-						try Self.configure(device: activeVideoDevice, formatConfig: formatConfig)
+						try self.configureVideoDevice(activeVideoDevice, formatConfig: formatConfig)
 					} catch {
 						log.error("AVDeviceFrameSource: Failed to update device format", error)
 					}
@@ -326,7 +328,7 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 		// device format afterward to keep it from being overwritten.
 		if let activeVideoDevice {
 			do {
-				try Self.configure(device: activeVideoDevice, formatConfig: formatConfig)
+				try self.configureVideoDevice(activeVideoDevice, formatConfig: formatConfig)
 			} catch {
 				log.error("AVDeviceFrameSource: Failed to configure video device", error)
 			}
@@ -382,6 +384,8 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 	}
 
 	private func addVideoOutput(input: AVCaptureDeviceInput) -> Bool {
+		// A rebuilt connection must not inherit the previous device's requested format.
+		captureVideoOutput.videoSettings = nil
 		captureVideoOutput.alwaysDiscardsLateVideoFrames = false
 		captureVideoOutput.setSampleBufferDelegate(delegate, queue: delegate.queue)
 		guard captureSession.canAddOutput(captureVideoOutput) else {
@@ -400,6 +404,21 @@ final class AVDeviceFrameSource: BufferedFrameSource, @unchecked Sendable {
 
 		captureSession.addConnection(connection)
 		return true
+	}
+
+	private func configureVideoDevice(_ device: AVCaptureDevice, formatConfig: AVDeviceFormatConfig) throws {
+		try Self.configure(device: device, formatConfig: formatConfig)
+		let pixelFormat = preferredCapturePixelFormat(
+			nativeFormat: CMFormatDescriptionGetMediaSubType(device.activeFormat.formatDescription),
+			supportedFormats: captureVideoOutput.availableVideoPixelFormatTypes,
+		)
+		captureVideoOutput.videoSettings = pixelFormat.map {
+			[kCVPixelBufferPixelFormatTypeKey as String: $0]
+		}
+
+		// Updating output settings reapplies the macOS session preset. Restore the
+		// selected device format and frame rate after changing the output format.
+		try Self.configure(device: device, formatConfig: formatConfig)
 	}
 
 	private static func configure(device: AVCaptureDevice, formatConfig: AVDeviceFormatConfig) throws {
@@ -668,4 +687,10 @@ extension CMSampleBuffer: VideoFrame, AudioFrame {
 	public var sampleBuffer: CMSampleBuffer? {
 		self
 	}
+}
+
+/// Preserve native color precision when it can be delivered as uncompressed pixels.
+/// Compressed device formats keep AVFoundation's default uncompressed output.
+func preferredCapturePixelFormat(nativeFormat: OSType, supportedFormats: [OSType]) -> OSType? {
+	supportedFormats.contains(nativeFormat) ? nativeFormat : nil
 }
