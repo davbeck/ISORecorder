@@ -1357,6 +1357,8 @@ class WriterSession {
 	private var audioFormat: CMAudioFormatDescription?
 	private var audioEndTime: CMTime?
 	private var lastVideoSample: CMSampleBuffer?
+	private let videoCodec: VideoEncodingConfig.Codec?
+	private var videoConverter: RecordingVideoConverter?
 
 	var startTime: CMTime
 
@@ -1366,6 +1368,7 @@ class WriterSession {
 		startTime: CMTime,
 		name: String,
 		type: AVFileType,
+		videoCodec: VideoEncodingConfig.Codec? = nil,
 		recordingDirectory: URL,
 		recordingDate: Date? = nil,
 	) throws {
@@ -1373,6 +1376,7 @@ class WriterSession {
 
 		self.startTime = startTime
 		self.name = name
+		self.videoCodec = videoCodec
 
 		let recordingDate = recordingDate ?? date.now
 		let startDate = recordingDate.formatted(
@@ -1502,12 +1506,28 @@ class WriterSession {
 	}
 
 	func appendVideo(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput) async throws {
+		let sampleBuffer = try prepareVideo(sampleBuffer)
 		if lastVideoSample == nil, sampleBuffer.presentationTimeStamp > startTime {
 			let firstFrame = try sampleBuffer.retimed(at: startTime, sampleDuration: sampleBuffer.presentationTimeStamp - startTime)
 			try await append(firstFrame, to: input)
 		}
 		try await append(sampleBuffer, to: input)
 		lastVideoSample = sampleBuffer
+	}
+
+	private func prepareVideo(_ sample: CMSampleBuffer) throws -> CMSampleBuffer {
+		guard videoCodec == .h264 || videoCodec == .hevc,
+		      let image = sample.imageBuffer,
+		      CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_422YpCbCr8
+		else { return sample }
+		let converter: RecordingVideoConverter
+		if let existing = videoConverter {
+			converter = existing
+		} else {
+			converter = try RecordingVideoConverter(width: CVPixelBufferGetWidth(image), height: CVPixelBufferGetHeight(image))
+			videoConverter = converter
+		}
+		return try converter.convert(sample)
 	}
 
 	func extendVideo(through endTime: CMTime, input: AVAssetWriterInput) async throws {
@@ -1815,7 +1835,7 @@ final class VideoWriterSession: WriterSession {
 			),
 		)
 
-		try super.init(startTime: startTime, name: name, type: .mov, recordingDirectory: recordingDirectory, recordingDate: recordingDate)
+		try super.init(startTime: startTime, name: name, type: .mov, videoCodec: encodingConfig.codec, recordingDirectory: recordingDirectory, recordingDate: recordingDate)
 
 		videoInput.expectsMediaDataInRealTime = true
 		guard assetWriter.canAdd(videoInput) else {
@@ -1880,7 +1900,7 @@ final class CombinedWriterSession: WriterSession {
 			),
 		)
 
-		try super.init(startTime: startTime, name: name, type: .mov, recordingDirectory: recordingDirectory, recordingDate: recordingDate)
+		try super.init(startTime: startTime, name: name, type: .mov, videoCodec: videoEncodingConfig.codec, recordingDirectory: recordingDirectory, recordingDate: recordingDate)
 
 		audioInput.expectsMediaDataInRealTime = true
 		videoInput.expectsMediaDataInRealTime = true
