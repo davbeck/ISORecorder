@@ -24,6 +24,8 @@ public actor StreamSession {
 	private var recordingInstant: RecordingInstant?
 	private var canUseRecordingClock = true
 	private var finalizationTime: CMTime?
+	private var closingAudio: ClosingAudio?
+	private var closingAudioTimeout: Task<Void, Never>?
 	private var stopInstant: RecordingInstant?
 
 	var videoEncodingConfig: VideoEncodingConfig
@@ -353,6 +355,7 @@ public actor StreamSession {
 			await applyRecordingBoundary(id: id, wasDropped: true)
 		}
 		cancelWriterRetries()
+		finishClosingAudio()
 		await drainPendingCombinedFrames()
 		finalizationTime = sourceTime(for: stopInstant) ?? lastCombinedTime
 		closeCurrentWriterSessions()
@@ -523,7 +526,8 @@ public actor StreamSession {
 		      let nextWasDropped = readyRecordingBoundaries.removeValue(forKey: nextID)
 		{
 			applyingRecordingBoundaryID = nextID
-			await rotateWriterSessions(endingAt: recordingBoundaries[nextID]?.instant)
+			let cut = sourceTime(for: recordingBoundaries[nextID]?.instant)
+			let remainingAudio = await rotateWriterSessions(endingAt: cut)
 			guard let boundary = recordingBoundaries.removeValue(forKey: nextID) else {
 				applyingRecordingBoundaryID = nil
 				continue
@@ -541,6 +545,9 @@ public actor StreamSession {
 				latestRecordingBoundary = nil
 			}
 			resetInfo()
+			for frame in remainingAudio {
+				await recordAudio(frame)
+			}
 			if nextWasDropped {
 				info.wasInterrupted = true
 				publishInfo()
@@ -635,12 +642,18 @@ public actor StreamSession {
 		}
 	}
 
-	private func beginFinalizing(_ writerSession: WriterSession, at endTime: CMTime) {
+	private func beginFinalizing(_ writerSession: WriterSession, at endTime: CMTime, audioTail: [CMSampleBuffer] = []) {
+		guard closingAudio?.writer !== writerSession else { return }
 		let id = nextWriterFinalizationID
 		nextWriterFinalizationID += 1
 
 		let task = Task {
 			do {
+				if let writer = writerSession as? any AudioWriting {
+					for buffer in audioTail {
+						try await writer.appendAudio(buffer)
+					}
+				}
 				try await writerSession.finish(at: endTime)
 				log.info("Finalized recording: \(writerSession.outputURL.path(percentEncoded: false))")
 			} catch {
@@ -687,12 +700,69 @@ public actor StreamSession {
 		pendingCombinedVideoFrames.removeAll()
 	}
 
-	private func rotateWriterSessions(endingAt instant: RecordingInstant? = nil) async {
+	@discardableResult
+	private func rotateWriterSessions(endingAt cut: CMTime? = nil) async -> [PendingAudioFrame] {
 		cancelWriterRetries()
 		await drainPendingCombinedFrames()
-		finalizationTime = sourceTime(for: instant)
+		finishClosingAudio()
+		var remainingAudio: [PendingAudioFrame] = []
+		if let cut, let writer = (audioWriterSession as (any AudioWriting)?) ?? combinedWriterSession {
+			if let lastAppendedAudioEndTime, lastAppendedAudioEndTime < cut {
+				// Video can switch immediately while audio for the outgoing file is in transit.
+				let closing = ClosingAudio(writer: writer, endTime: cut)
+				closingAudio = closing
+				let clock = clock
+				let id = closing.id
+				closingAudioTimeout = Task { [weak self] in
+					do { try await clock.sleep(for: Self.stopDrainTimeout) } catch { return }
+					await self?.finishClosingAudio(id: id)
+				}
+			} else {
+				do {
+					remainingAudio = try writer.bufferedAudio.compactMap { packet in
+						try packet.audioSamples(startingAt: cut).map {
+							PendingAudioFrame($0, sampleRate: writer.sampleRate, numberOfChannels: writer.numberOfChannels)
+						}
+					}
+				} catch {
+					log.error("Failed to split audio at a recording boundary", error)
+					recordDroppedFrame(media: .audio)
+				}
+			}
+		}
+		finalizationTime = cut
 		closeCurrentWriterSessions()
 		finalizationTime = nil
+		return remainingAudio
+	}
+
+	private func finishClosingAudio(id: UUID? = nil) {
+		guard let closingAudio, id == nil || closingAudio.id == id else { return }
+		self.closingAudio = nil
+		closingAudioTimeout?.cancel()
+		closingAudioTimeout = nil
+		beginFinalizing(closingAudio.writer, at: closingAudio.endTime, audioTail: closingAudio.buffers)
+	}
+
+	private func receiveAudio(_ frame: PendingAudioFrame) async throws {
+		var incoming = frame
+		if let closingAudio {
+			let cut = closingAudio.endTime
+			if frame.presentationTime < cut,
+			   closingAudio.writer.sampleRate == frame.sampleRate,
+			   closingAudio.writer.numberOfChannels == frame.numberOfChannels,
+			   let prefix = try frame.sampleBuffer.audioSamples(endingAt: cut)
+			{
+				closingAudio.buffers.append(prefix)
+			}
+			if frame.presentationEndTime >= cut || closingAudio.buffers.count >= Self.maximumPendingCombinedAudioFrames {
+				finishClosingAudio()
+			}
+			guard let suffix = try frame.sampleBuffer.audioSamples(startingAt: cut) else { return }
+			incoming = PendingAudioFrame(suffix, sampleRate: frame.sampleRate, numberOfChannels: frame.numberOfChannels)
+		}
+
+		await recordAudio(incoming)
 	}
 
 	private func drainPendingCombinedFrames() async {
@@ -766,63 +836,17 @@ public actor StreamSession {
 				switch frame {
 				case let .audio(frame):
 					do {
-						guard await waitForWriterRetry(.audio) else { return }
-
 						guard let sampleBuffer = frame.sampleBuffer else {
 							log.error("Could not create an audio sample buffer; dropping the frame")
 							recordDroppedFrame(media: .audio)
 							continue
 						}
 
-						let presentationTime = sampleBuffer.outputPresentationTimeStamp
-						let presentationEndTime = sampleBuffer.outputPresentationTimeStamp + sampleBuffer.outputDuration
-						let sampleRate = frame.sampleRate
-						let numberOfChannels = frame.numberOfChannels
-						let pendingFrame = PendingAudioFrame(
-							sampleBuffer: sampleBuffer,
-							presentationTime: presentationTime,
-							presentationEndTime: presentationEndTime,
-							sampleRate: sampleRate,
-							numberOfChannels: numberOfChannels,
-						)
-
-						if await shouldSkipIncomingAudioFrame(pendingFrame) {
-							continue
-						}
-
-						if shouldUseCombinedWriter {
-							try await appendCombinedAudio(pendingFrame)
-							continue
-						}
-
-						let writerSession: AudioWriterSession
-						if let existing = audioWriterSession, existing.isValid(for: presentationTime), existing.sampleRate == sampleRate, existing.numberOfChannels == numberOfChannels {
-							writerSession = existing
-						} else {
-							writerSession = try AudioWriterSession(
-								startTime: writerStartTime(for: presentationTime, track: .audio),
-								name: activeItem,
-								sampleRate: sampleRate,
-								numberOfChannels: numberOfChannels,
-								encodingConfig: audioEncodingConfig,
-								recordingDirectory: recordingDirectory,
-								recordingDate: writerDate(for: .audio),
-							)
-							audioWriterSession = writerSession
-
-							self.info.startAudio(at: writerSession.startTime)
-						}
-
-						try await writerSession.appendAudio(sampleBuffer)
-						didAppendAudio(at: presentationTime, through: presentationEndTime)
-					} catch is CancellationError {
-						return
+						let pendingFrame = PendingAudioFrame(sampleBuffer, sampleRate: frame.sampleRate, numberOfChannels: frame.numberOfChannels)
+						try await receiveAudio(pendingFrame)
 					} catch {
-						log.error(error)
-						beginWriterRetry(for: .audio)
-						didFailWriting(.audio)
-						audioWriterSession = nil
-						resetCombinedWriterAfterFailure(failedTrack: .audio)
+						log.error("Failed to route audio at a recording boundary", error)
+						recordDroppedFrame(media: .audio)
 					}
 				case let .video(frame):
 					if frame.resolution.height > 0 { info.videoAspectRatio = frame.resolution.width / frame.resolution.height }
@@ -894,6 +918,49 @@ public actor StreamSession {
 			await frameSource.synchronizeFrameDelivery()
 			await applyAccumulatedSourceDrops(includeAllBoundaries: true)
 			publishInfo()
+		}
+	}
+
+	private func recordAudio(_ frame: PendingAudioFrame) async {
+		do {
+			guard await waitForWriterRetry(.audio) else { return }
+			if await shouldSkipIncomingAudioFrame(frame) {
+				return
+			}
+
+			if shouldUseCombinedWriter {
+				try await appendCombinedAudio(frame)
+				return
+			}
+
+			let writerSession: AudioWriterSession
+			if let existing = audioWriterSession, existing.isValid(for: frame.presentationTime), existing.sampleRate == frame.sampleRate, existing.numberOfChannels == frame.numberOfChannels {
+				writerSession = existing
+			} else {
+				writerSession = try AudioWriterSession(
+					startTime: writerStartTime(for: frame.presentationTime, track: .audio),
+					name: activeItem,
+					sampleRate: frame.sampleRate,
+					numberOfChannels: frame.numberOfChannels,
+					encodingConfig: audioEncodingConfig,
+					recordingDirectory: recordingDirectory,
+					recordingDate: writerDate(for: .audio),
+				)
+				audioWriterSession = writerSession
+
+				self.info.startAudio(at: writerSession.startTime)
+			}
+
+			try await writerSession.appendAudio(frame.sampleBuffer)
+			didAppendAudio(at: frame.presentationTime, through: frame.presentationEndTime)
+		} catch is CancellationError {
+			return
+		} catch {
+			log.error(error)
+			beginWriterRetry(for: .audio)
+			didFailWriting(.audio)
+			audioWriterSession = nil
+			resetCombinedWriterAfterFailure(failedTrack: .audio)
 		}
 	}
 
@@ -1333,6 +1400,32 @@ private struct PendingAudioFrame {
 	var presentationEndTime: CMTime
 	var sampleRate: Int
 	var numberOfChannels: Int
+
+	init(_ buffer: CMSampleBuffer, sampleRate: Int, numberOfChannels: Int) {
+		self.sampleBuffer = buffer
+		self.presentationTime = buffer.outputPresentationTimeStamp
+		self.presentationEndTime = buffer.outputPresentationTimeStamp + buffer.outputDuration
+		self.sampleRate = sampleRate
+		self.numberOfChannels = numberOfChannels
+	}
+}
+
+private protocol AudioWriting: WriterSession {
+	var sampleRate: Int { get }
+	var numberOfChannels: Int { get }
+	func appendAudio(_ sampleBuffer: CMSampleBuffer) async throws
+}
+
+private final class ClosingAudio {
+	let id = UUID()
+	let writer: any AudioWriting
+	let endTime: CMTime
+	var buffers: [CMSampleBuffer] = []
+
+	init(writer: any AudioWriting, endTime: CMTime) {
+		self.writer = writer
+		self.endTime = endTime
+	}
 }
 
 private struct PendingVideoFrame {
@@ -1359,6 +1452,10 @@ class WriterSession {
 	private var didPublish = false
 	private var audioFormat: CMAudioFormatDescription?
 	private var audioEndTime: CMTime?
+	private var audioTimestampOffset = CMTime.zero
+	fileprivate private(set) var bufferedAudio: [CMSampleBuffer] = []
+	private static let audioChopWindow = CMTime(value: 1, timescale: 2)
+	private static let maximumBufferedAudioPackets = 128
 	private var lastVideoSample: CMSampleBuffer?
 
 	var startTime: CMTime
@@ -1473,20 +1570,53 @@ class WriterSession {
 	}
 
 	func appendAudio(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput) async throws {
-		audioFormat = sampleBuffer.formatDescription
+		// A marker can arrive behind media already in the source queue. Keep a
+		// short PCM tail editable, since a WAV writer cannot retract samples.
+		try assetWriter.checkWritable()
+		bufferedAudio.append(sampleBuffer)
+		while let first = bufferedAudio.first,
+		      bufferedAudio.count > Self.maximumBufferedAudioPackets || sampleBuffer.presentationTimeStamp - first.presentationTimeStamp >= Self.audioChopWindow
+		{
+			try await writeAudio(first, to: input)
+			bufferedAudio.removeFirst()
+		}
+	}
+
+	private func writeAudio(_ sampleBuffer: CMSampleBuffer, to input: AVAssetWriterInput) async throws {
+		guard let format = sampleBuffer.formatDescription,
+		      let description = CMAudioFormatDescriptionGetStreamBasicDescription(format)
+		else { throw MediaPaddingError.unsupportedAudioFormat }
+		audioFormat = format
+		let rate = CMTimeScale(description.pointee.mSampleRate)
+		if audioEndTime == nil {
+			// Snap the command to the source's PCM grid once. Both sides of a
+			// half-sample cut must choose the same sample, even when this packet
+			// arrives after the cut and its offset to the command is negative.
+			let offset = startTime - sampleBuffer.presentationTimeStamp
+			let sample = CMTimeConvertScale(offset + CMTime(value: 1, timescale: 2 * rate), timescale: rate, method: .roundTowardNegativeInfinity)
+			let firstTime = sampleBuffer.presentationTimeStamp + sample
+			audioEndTime = firstTime
+			audioTimestampOffset = startTime - firstTime
+		}
 		try await fillAudio(through: sampleBuffer.presentationTimeStamp, input: input)
-		let time = audioEndTime ?? startTime
-		guard let sampleBuffer = try sampleBuffer.audioSamples(startingAt: time),
-		      let audioFormat,
-		      let description = CMAudioFormatDescriptionGetStreamBasicDescription(audioFormat)
-		else { return }
-		let aligned = try sampleBuffer.retimed(at: time, sampleDuration: CMTime(value: 1, timescale: CMTimeScale(description.pointee.mSampleRate)))
+		guard let time = audioEndTime, let trimmed = try sampleBuffer.audioSamples(startingAt: time) else { return }
+		let aligned = try trimmed.retimed(at: time + audioTimestampOffset, sampleDuration: CMTime(value: 1, timescale: rate))
 		try await append(aligned, to: input)
 		// Count samples actually written, including silence and excluding overlaps.
 		audioEndTime = time + aligned.duration
 	}
 
-	func fillAudio(through endTime: CMTime, input: AVAssetWriterInput) async throws {
+	func finishAudio(through endTime: CMTime, input: AVAssetWriterInput) async throws {
+		for packet in bufferedAudio {
+			if let prefix = try packet.audioSamples(endingAt: endTime) {
+				try await writeAudio(prefix, to: input)
+			}
+		}
+		bufferedAudio.removeAll()
+		try await fillAudio(through: endTime, input: input)
+	}
+
+	private func fillAudio(through endTime: CMTime, input: AVAssetWriterInput) async throws {
 		guard let audioFormat,
 		      let description = CMAudioFormatDescriptionGetStreamBasicDescription(audioFormat)
 		else { return }
@@ -1496,7 +1626,7 @@ class WriterSession {
 		// Generate bounded PCM buffers even when a source was absent for minutes.
 		while remaining > 0 {
 			let count = Int(min(remaining, 4096))
-			let silence = try CMSampleBuffer.silence(format: audioFormat, sampleCount: count, at: time)
+			let silence = try CMSampleBuffer.silence(format: audioFormat, sampleCount: count, at: time + audioTimestampOffset)
 			try await append(silence, to: input)
 			time = time + CMTime(value: Int64(count), timescale: sampleRate)
 			remaining -= Int64(count)
@@ -1571,7 +1701,7 @@ class WriterSession {
 	}
 }
 
-final class AudioWriterSession: WriterSession {
+final class AudioWriterSession: WriterSession, AudioWriting {
 	let audioInput: AVAssetWriterInput
 
 	let sampleRate: Int
@@ -1622,7 +1752,7 @@ final class AudioWriterSession: WriterSession {
 	}
 
 	override func padMedia(through endTime: CMTime) async throws {
-		try await fillAudio(through: endTime, input: audioInput)
+		try await finishAudio(through: endTime, input: audioInput)
 	}
 
 	override func markInputsAsFinished() {
@@ -1842,7 +1972,7 @@ final class VideoWriterSession: WriterSession {
 	}
 }
 
-final class CombinedWriterSession: WriterSession {
+final class CombinedWriterSession: WriterSession, AudioWriting {
 	let audioInput: AVAssetWriterInput
 	let videoInput: AVAssetWriterInput
 
@@ -1912,7 +2042,7 @@ final class CombinedWriterSession: WriterSession {
 	}
 
 	override func padMedia(through endTime: CMTime) async throws {
-		try await fillAudio(through: endTime, input: audioInput)
+		try await finishAudio(through: endTime, input: audioInput)
 		try await extendVideo(through: endTime, input: videoInput)
 	}
 

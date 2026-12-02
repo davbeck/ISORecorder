@@ -124,6 +124,62 @@ struct StreamSessionSynchronizationTests {
 		expectNoDifference(fast.map(\.lastPathComponent), slow.map(\.lastPathComponent))
 	}
 
+	@Test(arguments: [RecordingOutputMode.separateFiles, .combinedAudioVideo], [1, 14, 16])
+	func chopPreservesAudioAcrossTheCut(mode: RecordingOutputMode, packetsBeforeMarker: Int) async throws {
+		let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+		defer { try? FileManager.default.removeItem(at: directory) }
+		let start = RecordingInstant(date: Date(timeIntervalSince1970: 1000), hostTime: CMTime(value: 480_000, timescale: 48000))
+		func instant(atSample sample: Int) -> RecordingInstant {
+			let offset = CMTime(value: Int64(sample), timescale: 48000)
+			return RecordingInstant(date: start.date.addingTimeInterval(offset.seconds), hostTime: start.hostTime + offset)
+		}
+		let source = MockFrameSource(presentationTime: { $0 })
+		let session = StreamSession(
+			connectionID: source.id, frameSource: source, activeItem: "Reading",
+			videoEncodingConfig: VideoEncodingConfig(codec: .h264), audioEncodingConfig: AudioEncodingConfig(format: .pcm),
+			recordingOutputMode: mode, recordingDirectory: directory,
+		)
+		await session.start(at: start)
+		source.send(.video(TestVideoFrame(presentationTime: start.hostTime, resolution: CGSize(width: 160, height: 90))))
+		let packetSize = 960
+		let warmupPackets = 50
+		// In the delayed case, 11,884 pre-cut sample frames follow the marker.
+		let cutSample = (warmupPackets + 1) * packetSize + 11884
+		let packetCount = warmupPackets + 20
+		var cut = instant(atSample: cutSample)
+		if packetsBeforeMarker == 14 {
+			// An operator timestamp can land exactly between two PCM samples.
+			cut.hostTime = cut.hostTime - CMTime(value: 1, timescale: 96000)
+		}
+		var expected: [Float] = []
+		for index in 0 ..< packetCount {
+			if index == warmupPackets + packetsBeforeMarker {
+				await session.chop(at: cut)
+				source.send(.video(TestVideoFrame(presentationTime: cut.hostTime, resolution: CGSize(width: 160, height: 90))))
+			}
+			let frequency = Double(211 + index * 17)
+			source.send(.audio(TestAudioFrame(presentationTime: instant(atSample: index * packetSize).hostTime, frequency: frequency)))
+			for sample in 0 ..< packetSize {
+				expected.append(Float(sin(2 * .pi * frequency * (Double(sample) / 48000)) * 0.5))
+			}
+		}
+		await session.stop(at: instant(atSample: packetCount * packetSize))
+
+		let files = try outputFiles(in: directory, extension: mode == .separateFiles ? "wav" : "mov")
+		try #require(files.count == 2)
+		let before = try await decodeAudio(files[0])
+		let after = try await decodeAudio(files[1])
+		#expect(before.count == cutSample * 2)
+		#expect(after.count == (expected.count - cutSample) * 2)
+		let joined = before + after
+		try #require(joined.count == expected.count * 2)
+		let tolerance: Float = 1 / 8_388_608
+		#expect(expected.indices.allSatisfy { frame in
+			abs(joined[2 * frame] - expected[frame]) <= tolerance &&
+				abs(joined[2 * frame + 1] - expected[frame]) <= tolerance
+		})
+	}
+
 	@Test(arguments: [2, 4, 8], [AudioEncodingConfig.Format.pcm, .aac(bitrate: 128_000)])
 	func audioCrossingTheStartIsTrimmed(channels: Int, format: AudioEncodingConfig.Format) async throws {
 		let directory = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)

@@ -8,19 +8,29 @@ enum MediaPaddingError: Error {
 }
 
 extension CMSampleBuffer {
-	func audioSamples(startingAt time: CMTime) throws -> CMSampleBuffer? {
-		guard presentationTimeStamp < time else { return self }
+	func audioSamples(startingAt start: CMTime? = nil, endingAt end: CMTime? = nil) throws -> CMSampleBuffer? {
+		let firstTime = presentationTimeStamp
+		let lastTime = firstTime + duration
+		let start = max(start ?? firstTime, firstTime)
+		let end = min(end ?? lastTime, lastTime)
+		guard start < end else { return nil }
+		guard start > firstTime || end < lastTime else { return self }
 		guard let formatDescription,
 		      let description = CMAudioFormatDescriptionGetStreamBasicDescription(formatDescription),
 		      description.pointee.mFormatID == kAudioFormatLinearPCM
 		else { throw MediaPaddingError.unsupportedAudioFormat }
-		let skip = Int(CMTimeConvertScale(time - presentationTimeStamp, timescale: CMTimeScale(description.pointee.mSampleRate), method: .roundHalfAwayFromZero).value)
-		guard skip > 0 else { return self }
-		guard skip < numSamples else { return nil }
-		let count = numSamples - skip
+		let sampleRate = CMTimeScale(description.pointee.mSampleRate)
+		func offset(_ time: CMTime) -> Int {
+			let samples = CMTimeConvertScale(time - presentationTimeStamp, timescale: sampleRate, method: .roundHalfAwayFromZero)
+			return min(numSamples, max(0, Int(samples.value)))
+		}
+		let skip = start == firstTime ? 0 : offset(start)
+		let count = (end == lastTime ? numSamples : offset(end)) - skip
+		guard count > 0 else { return nil }
+		guard count < numSamples else { return self }
 		var timing = CMSampleTimingInfo(
-			duration: CMTime(value: 1, timescale: CMTimeScale(description.pointee.mSampleRate)),
-			presentationTimeStamp: presentationTimeStamp + CMTime(value: Int64(skip), timescale: CMTimeScale(description.pointee.mSampleRate)),
+			duration: CMTime(value: 1, timescale: sampleRate),
+			presentationTimeStamp: firstTime + CMTime(value: Int64(skip), timescale: sampleRate),
 			decodeTimeStamp: .invalid,
 		)
 		var copy: CMSampleBuffer?
