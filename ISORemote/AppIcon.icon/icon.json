@@ -1,0 +1,86 @@
+{
+  "fill": {
+    "solid": "srgb:0.06500,0.07000,0.08500,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Record symbol",
+      "layers": [
+        {
+          "image-name": "Dot.svg",
+          "name": "Dot",
+          "glass": false
+        }
+      ],
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      }
+    },
+    {
+      "name": "Record key",
+      "layers": [
+        {
+          "image-name": "Record.svg",
+          "name": "Record",
+          "glass": true
+        }
+      ],
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.35
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.32
+      }
+    },
+    {
+      "name": "Smoked glass",
+      "layers": [
+        {
+          "image-name": "Grille.svg",
+          "name": "Grille",
+          "glass": true
+        }
+      ],
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.46
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.38
+      }
+    },
+    {
+      "name": "Perforated backing",
+      "layers": [
+        {
+          "image-name": "Backlight.png",
+          "name": "Backlight",
+          "glass": false
+        }
+      ],
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

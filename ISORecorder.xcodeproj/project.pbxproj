@@ -15,8 +15,8 @@
 		1170D4E92D5D8CD600A97C5F /* Sharing in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4E82D5D8CD600A97C5F /* Sharing */; };
 		1170D4ED2D5D8CE300A97C5F /* Dependencies in Frameworks */ = {isa = PBXBuildFile; productRef = 1170D4EC2D5D8CE300A97C5F /* Dependencies */; };
 		1170D5532D5DAB3000A97C5F /* Application.Mac.NDI.Recording in Embed NDI Recording */ = {isa = PBXBuildFile; fileRef = 113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
-        AA0000010000000000000001 = {isa = PBXBuildFile; productRef = AA0000020000000000000001; };
-        AA0000150000000000000001 = {isa = PBXBuildFile; fileRef = 112856A22CFBC1A300D6E6BA; platformFilters = (macos, ); settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		AA0000010000000000000001 /* ISORemoteFeature in Frameworks */ = {isa = PBXBuildFile; productRef = AA0000020000000000000001 /* ISORemoteFeature */; };
+		AA0000150000000000000001 /* libndi.dylib in Embed NDI Runtime */ = {isa = PBXBuildFile; fileRef = 112856A22CFBC1A300D6E6BA /* libndi.dylib */; platformFilters = (macos, ); settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,7 +59,17 @@
 			name = "Embed NDI Recording";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-        AA0000100000000000000001 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 10; files = (AA0000150000000000000001, ); name = "Embed NDI Runtime"; runOnlyForDeploymentPostprocessing = 0; };
+		AA0000100000000000000001 /* Embed NDI Runtime */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				AA0000150000000000000001 /* libndi.dylib in Embed NDI Runtime */,
+			);
+			name = "Embed NDI Runtime";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -69,19 +79,33 @@
 		112856A22CFBC1A300D6E6BA /* libndi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libndi.dylib; path = "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib"; sourceTree = "<absolute>"; };
 		113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; name = Application.Mac.NDI.Recording; path = "/Library/NDI SDK for Apple/bin/Application.Mac.NDI.Recording"; sourceTree = "<absolute>"; };
 		114ACD282F2324C300DB6369 /* ISORecorder.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = ISORecorder.xctestplan; sourceTree = "<group>"; };
-        AA0000030000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ISORemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA0000030000000000000001 /* ISORemote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ISORemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-        AA0000130000000000000001 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = AA0000080000000000000001; };
-        AA0000140000000000000001 = {isa = PBXFileSystemSynchronizedBuildFileExceptionSet; membershipExceptions = (Info.plist, ); target = 1128564F2CFB686800D6E6BA; };
+		AA0000130000000000000001 /* Exceptions for "ISORemote" folder in "ISORemote" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = AA0000080000000000000001 /* ISORemote */;
+		};
+		AA0000140000000000000001 /* Exceptions for "ISORecorder" folder in "ISORecorder" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 1128564F2CFB686800D6E6BA /* ISORecorder */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		112856522CFB686800D6E6BA /* ISORecorder */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (AA0000140000000000000001, );
-            path = ISORecorder;
+			exceptions = (
+				AA0000140000000000000001 /* Exceptions for "ISORecorder" folder in "ISORecorder" target */,
+			);
+			path = ISORecorder;
 			sourceTree = "<group>";
 		};
 		112856642CFB686A00D6E6BA /* ISORecorderTests */ = {
@@ -94,7 +118,14 @@
 			path = ISORecorderUITests;
 			sourceTree = "<group>";
 		};
-        AA0000040000000000000001 = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (AA0000130000000000000001, ); path = ISORemote; sourceTree = "<group>"; };
+		AA0000040000000000000001 /* ISORemote */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AA0000130000000000000001 /* Exceptions for "ISORemote" folder in "ISORemote" target */,
+			);
+			path = ISORemote;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -125,7 +156,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-        AA0000050000000000000001 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (AA0000010000000000000001, ); runOnlyForDeploymentPostprocessing = 0; };
+		AA0000050000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000010000000000000001 /* ISORemoteFeature in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -135,7 +173,7 @@
 				114ACD282F2324C300DB6369 /* ISORecorder.xctestplan */,
 				113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */,
 				112856522CFB686800D6E6BA /* ISORecorder */,
-                AA0000040000000000000001,
+				AA0000040000000000000001 /* ISORemote */,
 				112856642CFB686A00D6E6BA /* ISORecorderTests */,
 				1128566E2CFB686A00D6E6BA /* ISORecorderUITests */,
 				112856A12CFBC1A300D6E6BA /* Frameworks */,
@@ -147,7 +185,7 @@
 			isa = PBXGroup;
 			children = (
 				112856502CFB686800D6E6BA /* ISORecorder.app */,
-                AA0000030000000000000001,
+				AA0000030000000000000001 /* ISORemote.app */,
 				112856612CFB686A00D6E6BA /* ISORecorderTests.xctest */,
 				1128566B2CFB686A00D6E6BA /* ISORecorderUITests.xctest */,
 			);
@@ -242,18 +280,30 @@
 			productReference = 1128566B2CFB686A00D6E6BA /* ISORecorderUITests.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
-        AA0000080000000000000001 /* ISORemote */ = {
-            isa = PBXNativeTarget;
-            buildConfigurationList = AA0000090000000000000001;
-            buildPhases = (AA0000060000000000000001, AA0000050000000000000001, AA0000070000000000000001, AA0000100000000000000001, );
-            buildRules = (); dependencies = ();
-            fileSystemSynchronizedGroups = (AA0000040000000000000001, );
-            name = ISORemote;
-            packageProductDependencies = (AA0000020000000000000001, );
-            productName = ISORemote;
-            productReference = AA0000030000000000000001;
-            productType = "com.apple.product-type.application";
-        };
+		AA0000080000000000000001 /* ISORemote */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA0000090000000000000001 /* Build configuration list for PBXNativeTarget "ISORemote" */;
+			buildPhases = (
+				AA0000060000000000000001 /* Sources */,
+				AA0000050000000000000001 /* Frameworks */,
+				AA0000070000000000000001 /* Resources */,
+				AA0000100000000000000001 /* Embed NDI Runtime */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				AA0000040000000000000001 /* ISORemote */,
+			);
+			name = ISORemote;
+			packageProductDependencies = (
+				AA0000020000000000000001 /* ISORemoteFeature */,
+			);
+			productName = ISORemote;
+			productReference = AA0000030000000000000001 /* ISORemote.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -304,7 +354,7 @@
 			projectRoot = "";
 			targets = (
 				1128564F2CFB686800D6E6BA /* ISORecorder */,
-                AA0000080000000000000001,
+				AA0000080000000000000001 /* ISORemote */,
 				112856602CFB686A00D6E6BA /* ISORecorderTests */,
 				1128566A2CFB686A00D6E6BA /* ISORecorderUITests */,
 			);
@@ -333,10 +383,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-        AA0000070000000000000001 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		AA0000070000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
-
-
 
 /* Begin PBXSourcesBuildPhase section */
 		1128564C2CFB686800D6E6BA /* Sources */ = {
@@ -360,7 +414,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-        AA0000060000000000000001 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		AA0000060000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -529,8 +589,8 @@
 				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
 				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-                INFOPLIST_FILE = ISORecorder/Info.plist;
 				HEADER_SEARCH_PATHS = "'/Library/NDI SDK for Apple/include'";
+				INFOPLIST_FILE = ISORecorder/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSMultipleInstancesProhibited = YES;
 				INFOPLIST_KEY_LSUIElement = NO;
@@ -580,8 +640,8 @@
 				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
 				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-                INFOPLIST_FILE = ISORecorder/Info.plist;
 				HEADER_SEARCH_PATHS = "'/Library/NDI SDK for Apple/include'";
+				INFOPLIST_FILE = ISORecorder/Info.plist;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSMultipleInstancesProhibited = YES;
 				INFOPLIST_KEY_LSUIElement = NO;
@@ -672,74 +732,108 @@
 			};
 			name = Release;
 		};
-        AA0000110000000000000001 = {isa = XCBuildConfiguration; buildSettings = {
-                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-                ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = ISORemote/ISORemote.entitlements;
-                CODE_SIGN_STYLE = Automatic;
-                CURRENT_PROJECT_VERSION = 1;
-                ENABLE_HARDENED_RUNTIME = YES;
-                ENABLE_APP_SANDBOX = NO;
-                GENERATE_INFOPLIST_FILE = YES;
-                INFOPLIST_FILE = ISORemote/Info.plist;
-                INFOPLIST_KEY_CFBundleDisplayName = ISORemote;
-                INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
-                INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ISORemote finds and controls ISORecorder and receives NDI video previews on your local network.";
-                INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-                INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-                INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-                IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-                MACOSX_DEPLOYMENT_TARGET = 26.0;
-                MARKETING_VERSION = 1.0;
-                PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORemote;
-                PRODUCT_NAME = "$(TARGET_NAME)";
-                SDKROOT = auto;
-                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
-                SUPPORTS_MACCATALYST = NO;
-                SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-                SWIFT_VERSION = 6.0;
-                TARGETED_DEVICE_FAMILY = "1,2";
-                "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
-                "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = arm64;
-                "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
-                "OTHER_LDFLAGS[sdk=iphone*]" = "$(inherited) -lndi_ios -lc++";
-                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
-                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
- }; name = Debug; };
-        AA0000120000000000000001 = {isa = XCBuildConfiguration; buildSettings = {
-                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-                ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-                "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = ISORemote/ISORemote.entitlements;
-                CODE_SIGN_STYLE = Automatic;
-                CURRENT_PROJECT_VERSION = 1;
-                ENABLE_HARDENED_RUNTIME = YES;
-                ENABLE_APP_SANDBOX = NO;
-                GENERATE_INFOPLIST_FILE = YES;
-                INFOPLIST_FILE = ISORemote/Info.plist;
-                INFOPLIST_KEY_CFBundleDisplayName = ISORemote;
-                INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
-                INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ISORemote finds and controls ISORecorder and receives NDI video previews on your local network.";
-                INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-                INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-                INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-                IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-                MACOSX_DEPLOYMENT_TARGET = 26.0;
-                MARKETING_VERSION = 1.0;
-                PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORemote;
-                PRODUCT_NAME = "$(TARGET_NAME)";
-                SDKROOT = auto;
-                SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
-                SUPPORTS_MACCATALYST = NO;
-                SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
-                SWIFT_VERSION = 6.0;
-                TARGETED_DEVICE_FAMILY = "1,2";
-                "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
-                "EXCLUDED_ARCHS[sdk=iphonesimulator*]" = arm64;
-                "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = "$(inherited) '/Library/NDI SDK for Apple/lib/iOS'";
-                "OTHER_LDFLAGS[sdk=iphone*]" = "$(inherited) -lndi_ios -lc++";
-                "CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
-                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
- }; name = Release; };
+		AA0000110000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = ISORemote/ISORemote.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = arm64;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ISORemote/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = ISORemote;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ISORemote finds and controls ISORecorder and receives NDI video previews on your local network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"'/Library/NDI SDK for Apple/lib/iOS'",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"'/Library/NDI SDK for Apple/lib/iOS'",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				"OTHER_LDFLAGS[sdk=iphone*]" = (
+					"$(inherited)",
+					"-lndi_ios",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORemote;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		AA0000120000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				"CODE_SIGN_ENTITLEMENTS[sdk=macosx*]" = ISORemote/ISORemote.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = arm64;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = ISORemote/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = ISORemote;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.video";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "ISORemote finds and controls ISORecorder and receives NDI video previews on your local network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"'/Library/NDI SDK for Apple/lib/iOS'",
+				);
+				"LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"'/Library/NDI SDK for Apple/lib/iOS'",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				"OTHER_LDFLAGS[sdk=iphone*]" = (
+					"$(inherited)",
+					"-lndi_ios",
+					"-lc++",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = co.davidbeck.ISORemote;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -779,7 +873,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-        AA0000090000000000000001 = {isa = XCConfigurationList; buildConfigurations = (AA0000110000000000000001, AA0000120000000000000001, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		AA0000090000000000000001 /* Build configuration list for PBXNativeTarget "ISORemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AA0000110000000000000001 /* Debug */,
+				AA0000120000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -790,14 +892,6 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		AA0000160000000000000001 /* XCRemoteSwiftPackageReference "AppConfig" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/davbeck/AppConfig.git";
-			requirement = {
-				kind = revision;
-				revision = c23d1b7d62e3f122b2d341fdbf8a6cc50d25f1b5;
-			};
-		};
 		110C32362DC9B17200F154D6 /* XCRemoteSwiftPackageReference "sentry-cocoa" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/getsentry/sentry-cocoa.git";
@@ -853,15 +947,20 @@
 				kind = upToNextMajorVersion;
 				minimumVersion = 2.2.0;
 			};
+			traits = (
+			);
+		};
+		AA0000160000000000000001 /* XCRemoteSwiftPackageReference "AppConfig" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/davbeck/AppConfig.git";
+			requirement = {
+				kind = revision;
+				revision = c23d1b7d62e3f122b2d341fdbf8a6cc50d25f1b5;
+			};
 		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		AA0000160000000000000002 /* AppConfigPlugin */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = AA0000160000000000000001 /* XCRemoteSwiftPackageReference "AppConfig" */;
-			productName = "plugin:AppConfigPlugin";
-		};
 		110C32372DC9B17200F154D6 /* Sentry */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 110C32362DC9B17200F154D6 /* XCRemoteSwiftPackageReference "sentry-cocoa" */;
@@ -891,7 +990,15 @@
 			package = 112856922CFB720500D6E6BA /* XCRemoteSwiftPackageReference "swift-dependencies" */;
 			productName = Dependencies;
 		};
-        AA0000020000000000000001 = {isa = XCSwiftPackageProductDependency; productName = ISORemoteFeature; };
+		AA0000020000000000000001 /* ISORemoteFeature */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ISORemoteFeature;
+		};
+		AA0000160000000000000002 /* AppConfigPlugin */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AA0000160000000000000001 /* XCRemoteSwiftPackageReference "AppConfig" */;
+			productName = "plugin:AppConfigPlugin";
+		};
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 112856482CFB686800D6E6BA /* Project object */;
