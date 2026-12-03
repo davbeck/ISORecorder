@@ -1,6 +1,14 @@
 {
-  "originHash" : "e729f97c4c62dcd9fe44a0c7a7cf273ea669dd82d75fdd4f8760019c1548358c",
+  "originHash" : "07133fad80175f3d49e00f1cf0a2eb276c19f910853664415a6a8be9d4fb8062",
   "pins" : [
+    {
+      "identity" : "appconfig",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/davbeck/AppConfig.git",
+      "state" : {
+        "revision" : "c23d1b7d62e3f122b2d341fdbf8a6cc50d25f1b5"
+      }
+    },
     {
       "identity" : "combine-schedulers",
       "kind" : "remoteSourceControl",

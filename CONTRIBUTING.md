@@ -7,13 +7,15 @@ Bug reports and pull requests are welcome. For recording or discovery issues, in
 1. Install Xcode. The project has been built with Xcode 27.2, and the shared package uses Swift tools version 6.2.
 2. Install the [NDI SDK for Apple](https://ndi.video/for-developers/ndi-sdk/download/) at its standard location, `/Library/NDI SDK for Apple/`. Install it even if you’re working with camera or microphone inputs.
 3. Clone this repository and open `ISORecorder.xcworkspace`. Xcode resolves the Swift package dependencies, including [swift-ndi](https://github.com/davbeck/swift-ndi) and [swift-propresenter](https://github.com/davbeck/swift-propresenter).
-4. Select **ISORecorder** to run the recorder or **ISORemote** to run the companion app. If Xcode asks for signing, select your own development team under **Signing & Capabilities** for the target you’re running. ISORemote targets macOS 26 and iOS 26 or later.
+4. Select **ISORecorder** to run the recorder or **ISORemote** to run the companion app. Allow the AppConfig build plug-in when Xcode prompts. If Xcode asks for signing, select your own development team under **Signing & Capabilities** for the target you’re running. ISORemote targets macOS 26 and iOS 26 or later.
 
 Run this command from the repository root to build the recorder.
 
 ```sh
 xcodebuild build -workspace ISORecorder.xcworkspace -scheme ISORecorder
 ```
+
+Crash reporting is off by default. To enable it for your own builds, set `sentryDsn` in a root-level `config.debug.json` or `config.release.json`. Git ignores both override files.
 
 ## Test and format
 

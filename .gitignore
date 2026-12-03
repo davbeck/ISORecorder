@@ -1,2 +1,4 @@
 xcuserdata
 .DS_Store
+/config.debug.json
+/config.release.json
