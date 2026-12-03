@@ -66,8 +66,7 @@
 		112856502CFB686800D6E6BA /* ISORecorder.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ISORecorder.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		112856612CFB686A00D6E6BA /* ISORecorderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ISORecorderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		1128566B2CFB686A00D6E6BA /* ISORecorderUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ISORecorderUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		112856A22CFBC1A300D6E6BA /* libndi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libndi.dylib; path = "../../../../../Library/NDI SDK for Apple/lib/macOS/libndi.dylib"; sourceTree = "<group>"; };
-		112856A62CFBC33800D6E6BA /* libndi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libndi.dylib; path = ../../../../../usr/local/lib/libndi.dylib; sourceTree = "<group>"; };
+		112856A22CFBC1A300D6E6BA /* libndi.dylib */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.dylib"; name = libndi.dylib; path = "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib"; sourceTree = "<absolute>"; };
 		113A5EC82D0E54ED0029F1ED /* Application.Mac.NDI.Recording */ = {isa = PBXFileReference; lastKnownFileType = "compiled.mach-o.executable"; name = Application.Mac.NDI.Recording; path = "/Library/NDI SDK for Apple/bin/Application.Mac.NDI.Recording"; sourceTree = "<absolute>"; };
 		114ACD282F2324C300DB6369 /* ISORecorder.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = ISORecorder.xctestplan; sourceTree = "<group>"; };
         AA0000030000000000000001 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ISORemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -158,7 +157,6 @@
 		112856A12CFBC1A300D6E6BA /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				112856A62CFBC33800D6E6BA /* libndi.dylib */,
 				112856A22CFBC1A300D6E6BA /* libndi.dylib */,
 			);
 			name = Frameworks;
