@@ -4,7 +4,9 @@ ISORecorder is a Mac app that saves each camera, microphone, and [NDI®](https:/
 
 ## Get ISORecorder
 
-ISORecorder runs on macOS 15.1 or later. To run it from source, install the [NDI SDK for Apple](https://ndi.video/for-developers/ndi-sdk/download/), open `ISORecorder.xcworkspace` in Xcode, and run the **ISORecorder** scheme. See the [contributor guide](CONTRIBUTING.md) for Xcode, signing, and build details.
+Download [ISORecorder from GitHub Releases](https://github.com/davbeck/ISORecorder/releases/latest), unzip it, and move `ISORecorder.app` to Applications. It runs on macOS 15.1 or later and includes the NDI runtime.
+
+To build from source, follow the [contributor guide](CONTRIBUTING.md) for Xcode, the NDI SDK, and signing setup.
 
 ## Make a recording
 

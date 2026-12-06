@@ -124,11 +124,9 @@ The execution plan's release definition of done is **not yet verified**:
    [physical QA report](ISORemote-Hardware-QA-2026-11-05.md) for the tested matrix
    and limits. Installed simulator runtimes remain arm64-only while the NDI
    simulator library is x86_64-only.
-3. **NDI distribution terms.** Review the installed NDI 6.3.2 license before release.
-   Its Product definition excludes certain restricted/embedded platforms and names
-   iOS; obtain NDI confirmation for the intended App Store distribution. The SDK
-   permits specified object-code redistribution only within a bundled product;
-   each developer/CI machine installs its own SDK. No SDK binary is in Git.
+3. **NDI and iOS App Store distribution.** Obtain NDI confirmation for the intended
+   iOS distribution. The SDK's Product definition names iOS among its exclusions.
+   The Mac distribution includes the SDK runtime and notices in the app bundle.
    See [NDI licensing](https://docs.ndi.video/all/developing-with-ndi/sdk/licensing)
    and [distribution requirements](https://docs.ndi.video/all/developing-with-ndi/sdk/software-distribution).
 4. **Recording soak: failed.** Hardware QA exercised the attached USB capture device
